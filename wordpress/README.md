@@ -43,3 +43,23 @@ The snippet writes `[Fajr Webhook] ...` lines with `error_log()` (hosting PHP er
 Typical lines: `OK (200): {"status":"success",...}`, `{"status":"skipped",...}` for On-site,
 `FAILED (403)` for a wrong secret, and `Ignored form id=N (...)` when another Fluent Form is submitted
 (or when `FAJR_LEVEL_TEST_FORM_ID` does not match the admission form – the admission form is **5**).
+
+## Student portal snippet
+
+`portal-snippet.php` is a **separate** WPCode PHP snippet. It adds the shortcode `[fajr_student_portal]`, which shows the
+logged-in user's details (Odoo) and courses (Moodle). Visitors who are not logged in see a login link.
+
+1. WPCode → Add New → PHP Snippet, paste `portal-snippet.php` without the first `<?php` line, activate.
+2. Define the secret in `wp-config.php` (same value as `PORTAL_SECRET` on the server, **different** from the webhook
+   secret, English letters and digits only, 32+ characters):
+   ```php
+   define('FAJR_PORTAL_SECRET', 'the-same-value-as-PORTAL_SECRET');
+   ```
+3. Create a page (e.g. "My portal") containing `[fajr_student_portal]`.
+4. Students register themselves on WordPress with the email they used in the admission form. Keep WordPress's own email
+   confirmation (the password is set from an emailed link). Do not use a registration form that skips it.
+
+The student is matched by the WordPress account's email, so a student who registers with a different email sees
+"We could not find a student record". Labels are in `fajr_portal_text()`: edit or translate them there.
+The page is marked `DONOTCACHEPAGE` so caching plugins do not store one student's data.
+Logs: `[Fajr Portal] ...` lines, e.g. `FORBIDDEN (403)` when the two secrets differ or the server clock is wrong.

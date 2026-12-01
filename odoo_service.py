@@ -330,3 +330,40 @@ def create_odoo_student(form_data):
     except Exception as e:
         logger.error("Odoo unexpected error (%s): %s", type(e).__name__, e)
         return {"success": False, "error": str(e), "retryable": _is_transient_error(e)}
+
+
+# ===== بوابة الطالب (قراءة فقط) =====
+def _ilike_exact(value):
+    """=ilike من غير wildcards: بنهرّب % و _ و \\ عشان الإيميل مايطابقش إيميلات تانية"""
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def find_students_for_portal(email):
+    """
+    كل سجلات op.student اللي إيميلها يطابق تمامًا (بدون حساسية للحالة).
+    بيرجع لستة (عادة عنصر واحد). أكتر من عنصر = نفس الإيميل على أكتر من طالب، والبوابة مابتخمنش.
+    بيرمي استثناء لو Odoo مش متاح أو مش مضبوط.
+    """
+    email = str(email or "").strip().lower()
+    if not email:
+        return []
+    uid, models = _get_connection()
+    rows = models.execute_kw(
+        ODOO_DB, uid, ODOO_PASSWORD,
+        "op.student", "search_read",
+        [[["email", "=ilike", _ilike_exact(email)]]],
+        {"fields": ["id", "name", "email", "category_id", STUDENT_CODE_FIELD], "limit": 5},
+    )
+    students = []
+    for row in rows:
+        if str(row.get("email") or "").strip().lower() != email:
+            continue
+        category = row.get("category_id")
+        students.append({
+            "odoo_id": row["id"],
+            "name": row.get("name") or "",
+            "code": row.get(STUDENT_CODE_FIELD) or "",
+            # many2one بيرجع [id, "الاسم"] أو False
+            "category": category[1] if isinstance(category, (list, tuple)) and len(category) > 1 else "",
+        })
+    return students

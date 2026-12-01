@@ -30,3 +30,5 @@ services:
         sync: false
       - key: WEBHOOK_SECRET     # إلزامي: بدونه الـ webhook بيرفض كل الطلبات
         sync: false
+      - key: PORTAL_SECRET      # بوابة الطالب (فاضي = /portal/me بترجع 503)
+        sync: false

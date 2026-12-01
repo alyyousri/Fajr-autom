@@ -20,7 +20,8 @@ from dotenv import load_dotenv
 from flask import Flask, Response, jsonify, request
 
 # ===== Odoo Integration =====
-from odoo_service import create_odoo_student, normalize_gender
+from odoo_service import create_odoo_student, find_students_for_portal, normalize_gender
+from portal_tokens import verify_portal_token
 from reset_tokens import create_token, verify_token
 
 load_dotenv()
@@ -74,6 +75,10 @@ TEAM_COPY_EMAIL = (os.getenv("TEAM_COPY_EMAIL") or "").strip()
 PUBLIC_BASE_URL = (os.getenv("PUBLIC_BASE_URL") or os.getenv("RENDER_EXTERNAL_URL") or "").strip().rstrip("/")
 RESET_LINK_MINUTES = _int_env("RESET_LINK_MINUTES", "60")        # صلاحية الرابط
 RESET_COOLDOWN_MINUTES = _int_env("RESET_COOLDOWN_MINUTES", "10")  # أقل فترة بين إعادتي تعيين لنفس الإيميل
+
+# بوابة الطالب: سر مشترك بين ووردبريس والخدمة دي بس (مختلف عن WEBHOOK_SECRET).
+# ووردبريس بيوقّع بيه توكن قصير العمر فيه إيميل الطالب اللي عامل تسجيل دخول. لو فاضي البوابة مقفولة (503).
+PORTAL_SECRET = (os.getenv("PORTAL_SECRET") or "").strip()
 
 SENDER_EMAIL = "info@fajr.com"
 SENDER_NAME = "Fajr Online"
@@ -733,12 +738,6 @@ def webhook():
     return _response("success" if not warnings else "partial", warnings, user_id, odoo_result)
 
 
-if __name__ == '__main__':
-    # للتشغيل المحلي فقط - على السيرفر بيشتغل gunicorn
-    debug = os.getenv('FLASK_DEBUG', 'false').lower() == 'true'
-    app.run(debug=debug, host='127.0.0.1', port=int(os.getenv('PORT', 5003)))
-
-
 @app.route("/reset-password", methods=["GET", "POST"])
 def reset_password():
     """
@@ -817,3 +816,105 @@ def reset_password():
         "We have sent a new temporary password to the email address of your account. "
         'Then log in at <a href="https://learn.fajr.com">learn.fajr.com</a>.',
     )
+
+
+# =====================================================================
+# بوابة الطالب - المرحلة 1 (عرض فقط)
+# =====================================================================
+def _portal_json(payload, status=200):
+    response = jsonify(payload)
+    response.status_code = status
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+def _portal_courses(email):
+    """
+    كورسات Moodle بتاعة الطالب. بيرجع (courses, problem):
+    courses = لستة (فاضية لو مفيش حساب Moodle، زي طلاب الأون سايت)، problem = None | "unavailable" | "ambiguous"
+    """
+    try:
+        found = moodle_call("core_user_get_users", {
+            "criteria[0][key]": "email",
+            "criteria[0][value]": email,
+        })
+        matches = _exact_matches(found, email)
+        if len(matches) > 1:
+            return None, "ambiguous"
+        if not matches or matches[0].get("id") is None:
+            return [], None
+        enrolled = moodle_call("core_enrol_get_users_courses", {"userid": matches[0]["id"]})
+    except MoodleError as exc:
+        logger.error("Portal: Moodle lookup failed: %s", exc)
+        return None, "unavailable"
+
+    courses = []
+    for course in enrolled if isinstance(enrolled, list) else []:
+        if not isinstance(course, dict) or course.get("visible") in (0, False):
+            continue
+        progress = course.get("progress")
+        courses.append({
+            "id": course.get("id"),
+            "name": _s(course.get("fullname")) or _s(course.get("shortname")),
+            "progress": round(progress) if isinstance(progress, (int, float)) and not isinstance(progress, bool) else None,
+            "completed": bool(course.get("completed")),
+        })
+    return courses, None
+
+
+@app.route("/portal/me", methods=["GET"])
+def portal_me():
+    """
+    بيانات الطالب اللي عامل تسجيل دخول على ووردبريس. ووردبريس بيستدعيها من السيرفر (مش من المتصفح)
+    ومعاها X-Portal-Token. الطالب بيتحدد من الإيميل اللي في التوكن الموقّع فقط.
+    """
+    if not PORTAL_SECRET:
+        logger.error("PORTAL_SECRET is not configured - the student portal is disabled")
+        return _portal_json({"status": "error", "message": "server_not_configured"}, 503)
+    claims = verify_portal_token(PORTAL_SECRET, request.headers.get("X-Portal-Token", ""))
+    if claims is None or not EMAIL_RE.match(claims["e"]):
+        logger.warning("Portal: rejected an invalid or expired token (compare PORTAL_SECRET in WordPress and the server)")
+        return _portal_json({"status": "forbidden"}, 403)
+
+    email = claims["e"]
+    unavailable = []
+
+    student = None
+    try:
+        students = find_students_for_portal(email)
+    except Exception as exc:  # Odoo واقع أو مش مضبوط: بنعرض الباقي
+        logger.error("Portal: Odoo lookup failed (%s)", type(exc).__name__)
+        students = None
+        unavailable.append("odoo")
+    if students is not None and len(students) > 1:
+        logger.warning("Portal: %d Odoo students share the email %s", len(students), _mask_email(email))
+        return _portal_json({"status": "ambiguous"}, 409)
+    if students:
+        student = {key: students[0][key] for key in ("name", "code", "category")}
+
+    courses, problem = _portal_courses(email)
+    if problem == "ambiguous":
+        logger.warning("Portal: several Moodle accounts share the email %s", _mask_email(email))
+        return _portal_json({"status": "ambiguous"}, 409)
+    if problem == "unavailable":
+        unavailable.append("moodle")
+
+    if len(unavailable) == 2:
+        return _portal_json({"status": "error", "message": "unavailable"}, 503)
+    if not unavailable and student is None and not courses:
+        logger.info("Portal: no Odoo student and no Moodle courses for %s", _mask_email(email))
+        return _portal_json({"status": "not_linked"}, 404)
+
+    logger.info("Portal: served %s (wp user %s)", _mask_email(email), claims["u"])
+    return _portal_json({
+        "status": "ok",
+        "student": student,
+        "courses": courses,
+        "unavailable": unavailable,
+    })
+
+
+if __name__ == '__main__':
+    # للتشغيل المحلي فقط - على السيرفر بيشتغل gunicorn
+    debug = os.getenv('FLASK_DEBUG', 'false').lower() == 'true'
+    app.run(debug=debug, host='127.0.0.1', port=int(os.getenv('PORT', 5003)))

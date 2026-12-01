@@ -51,6 +51,7 @@ Details of failures are in the server log, never in the response.
 ## Environment Variables
 Copy `.env.example` to `.env` and fill it. Required: `MOODLE_URL`, `MOODLE_TOKEN`, `BREVO_API_KEY`,
 `ODOO_URL`, `ODOO_DB`, `ODOO_USERNAME`, `ODOO_PASSWORD`, `WEBHOOK_SECRET`.
+`PORTAL_SECRET` is needed only for the student portal.
 Optional settings (course/group/branch IDs, date order, timeouts) are listed in `.env.example`.
 
 ### Team copy of student emails
@@ -81,6 +82,25 @@ Setup: `PUBLIC_BASE_URL` (the public address of this service, no trailing slash)
 must be allowed to call **`core_user_update_users`**: add it to the external service's function list.
 Limits: the used-link list and the cooldown live in memory (per worker), so a restart forgets them; the link still
 expires on its own.
+
+### Student portal (phase 1: read-only)
+
+A logged-in WordPress user sees their own data through the shortcode `[fajr_student_portal]`
+([`wordpress/portal-snippet.php`](wordpress/README.md#student-portal-snippet)). Design notes: [`docs/student-portal-plan.md`](docs/student-portal-plan.md).
+
+- WordPress holds no Odoo or Moodle credentials. On the server, it signs a token valid for 2 minutes with
+  `PORTAL_SECRET` (a different value from `WEBHOOK_SECRET`) containing the logged-in user's email, and calls
+  `GET /portal/me` with the header `X-Portal-Token`. The service identifies the student **only** from that token.
+- The response contains the student from Odoo (`op.student`: name, code, group) and the visible Moodle courses with
+  progress. On-site students usually have no Moodle account: they get an empty course list.
+- `404 not_linked`: no Odoo student and no Moodle courses for that email. `409 ambiguous`: the email belongs to more than
+  one Odoo student or Moodle account, so nothing is shown. If only one of Odoo/Moodle is down, the other is still shown
+  and listed in `unavailable`. Both down = `503`. Without `PORTAL_SECRET` the endpoint returns `503`.
+- The Moodle web-service user must be allowed to call **`core_enrol_get_users_courses`** (add it to the external
+  service's function list).
+- **WordPress must prove the email belongs to the user**: the default WordPress registration does (the password is set
+  from a link emailed to that address). A registration form that lets users choose a password without confirming the
+  email would let anyone see another student's data.
 
 ### If Odoo is down or slow
 
