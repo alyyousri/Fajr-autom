@@ -1,7 +1,8 @@
 # Student portal – working notes
 
-Status: **phase 1 built** (read-only): profile, studies, invoices and upcoming fees from Odoo, online courses from
-Moodle. Results and timetable wait for a second inspection round.
+Status: **phase 1 built** (read-only): profile, studies (with the group's time slot), results, invoices and upcoming
+fees from Odoo, online courses from Moodle. Inspection round 2 done (2026-12-01). Moodle courses stay unavailable until
+the Moodle admin allows `core_enrol_get_users_courses` (see round 2).
 
 ## Goal
 A student portal on the WordPress site. The student logs in on WordPress and sees their own data
@@ -49,6 +50,35 @@ recorded in Odoo against their student number.
 - **Attendance**: `op.attendance.line` empty.
 - Moodle check failed with an HTTP error from the Render Shell (cause unknown; the script now prints the code).
 
+## Inspection round 2 (2026-12-01, run from the cloud environment with `python -I tools/inspect_systems.py`)
+- **Odoo database name**: the `ODOO_DB` value in the cloud environment does not exist on the server
+  (`database ... does not exist`). The script now lists the server's databases in that case; round 2 ran against the
+  production database. → Fix `ODOO_DB` in the cloud environment (and check that Render uses the same name).
+- **Results = `op.student.grade`** (90 667 records; 51 for the 200 most recent students). Fields: `student_id`,
+  `course_id`, `date`, `grade` (float), `state` (pass 72 827 / fail 17 755 / continuous 85), `timing_id` → op.timing,
+  `next_course` (bool: may move to the next level), `register_id`, `result_id` → `op.student.result`.
+  `op.student.result` (9 993 result sheets: `batch_id`, `course_id`, `state` draft/confirmed/review) groups the grades:
+  87 995 grades are on confirmed sheets, 1 107 on sheets under review, 0 on drafts, ~1 565 have no sheet.
+  → The portal shows grades whose sheet is confirmed or that have no sheet; grades under review stay hidden.
+- `student.evaluation` has only 11 records (placement/exam dates with expiry; 0 for recent students) → not used.
+- **Timetable**: `op.timing` = a named time slot (`name`, `hour`, `minute`, `am_pm`, `duration`). The group's slot is
+  already shown in "studies" (`op.batch.timing_id`). `op.batch.line` (453 records: `batch_id`, `date`, `day`, `hours`,
+  `timing_id`) is a per-day schedule used for very few groups → not shown for now. Attendance is still empty.
+- **Payments**: `payment.acquirer` → **Stripe is installed but `disabled`**; only Wire Transfer is enabled;
+  `payment.transaction` = 0. Paying through Odoo's invoice page needs Stripe enabled with keys first.
+- **Moodle** – two problems:
+  1. Cloudflare in front of Moodle answers **HTTP 403 with error 1010** to Python's default `Python-urllib`
+     User-Agent (that was the round-1 failure). The script now sends its own User-Agent. The service uses `requests`,
+     whose User-Agent passes.
+  2. With the token, `core_webservice_get_site_info` returns **`accessexception`** (function not in the token's
+     external service). Probing each function: `core_user_get_users` allowed; **`core_enrol_get_users_courses`,
+     `gradereport_overview_get_course_grades`, `gradereport_user_get_grade_items`,
+     `core_completion_get_course_completion_status`, `core_calendar_get_action_events_by_timesort` not allowed**;
+     `mod_attendance_get_sessions` answers (plugin present).
+  → Until `core_enrol_get_users_courses` is added in *Site administration → Server → Web services → External services
+  → (the token's service) → Functions*, every student with a Moodle account gets `moodle_courses: null` and
+  `unavailable: ["moodle"]`. Adding `core_webservice_get_site_info` lets the script list the allowed functions.
+
 ## Phase 1 – what `/portal/me` returns now
 | Item | Source | Status |
 |---|---|---|
@@ -57,7 +87,9 @@ recorded in Odoo against their student number.
 | Invoices (total, still due, payment status) | Odoo `account.move` posted, by `student_id` or partner | built |
 | Upcoming fees | Odoo `op.student.fees.details` state=draft | built |
 | Online courses + progress | Moodle `core_user_get_users` → `core_enrol_get_users_courses` | built (WS function must be allowed) |
-| Results / grades | `op.student.grade` / `student.evaluation` (Odoo) or Moodle grades | round 2 |
+| Results (course, date, grade, pass/fail/continuing, next level) | Odoo `op.student.grade`, confirmed sheets or none | built |
+| Group time slot | Odoo `op.batch.timing_id` → `op.timing` (in "studies") | built |
+| Moodle grades | `gradereport_*` functions | blocked: not allowed for the token |
 
 Rules: email shared by several Odoo students or Moodle accounts → `409 ambiguous`, nothing shown.
 Nothing found anywhere → `404 not_linked`. A source or section that fails is `null` and listed in `unavailable`;
@@ -66,19 +98,22 @@ the rest is still shown. Up to 50 records per section.
 ## Phase 3 idea (payments)
 Odoo already has Stripe (`payment_stripe`) and the customer portal (`account.move.access_token`). Paying an invoice
 could reuse Odoo's own invoice payment page instead of a WordPress gateway, if sys.fajr.com is reachable by students
-and Stripe is active (round 2 prints the payment providers' state).
+and Stripe is active. Round 2: Stripe is installed but **disabled** (no transactions yet); only Wire Transfer is on.
 
 ## Known facts
-- Odoo: https://sys.fajr.com, database `Fajr`, **version 13.0** (OpenEduCat, `op.student`).
+- Odoo: https://sys.fajr.com, **version 13.0** (OpenEduCat, `op.student`). The database name `Fajr` noted earlier does
+  not exist on the server (round 2); use the production database's name in `ODOO_DB`.
   Odoo 13 has no API keys: the integration user authenticates with its password.
 - Moodle: https://learn.fajr.com.
 - Cloud environment `fajr-autom` allows only sys.fajr.com and learn.fajr.com.
 
 ## Next steps
-1. Round 2 of `tools/inspect_systems.py` in Render Shell: results models, time slots, payment providers, Moodle error.
-2. Add results to the portal from what round 2 shows.
-3. Deploy: set `PORTAL_SECRET` on Render and `FAJR_PORTAL_SECRET` in `wp-config.php`; allow
-   `core_enrol_get_users_courses` for the Moodle token; add the shortcode page.
+1. Moodle admin: add `core_enrol_get_users_courses` (and `core_webservice_get_site_info`; later `gradereport_overview_get_course_grades`
+   if online grades should come from Moodle) to the token's external service.
+2. Fix `ODOO_DB` in the cloud environment; confirm the value on Render.
+3. Deploy: set `PORTAL_SECRET` on Render and `FAJR_PORTAL_SECRET` in `wp-config.php`; add the shortcode page.
+4. Owner to confirm: is the `grade` a percentage (shown as a plain number now)? Should results under review stay hidden?
+5. Phase 3: enable Stripe in Odoo (keys) if payments go through Odoo's invoice page.
 
 ## Still open
 - Service list, which have fees, Helpdesk/Approvals module or not (phase 2).

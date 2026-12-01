@@ -458,3 +458,32 @@ def get_student_upcoming_fees(student_id):
         "date": row.get("date") or None,
         "due_date": row.get("due_date") or None,
     } for row in rows]
+
+
+# حالات op.student.grade في Odoo: ناجح / راسب / مستمر (لسه بيكمل نفس المستوى)
+_GRADE_STATES = {"pass", "fail", "continuous"}
+
+
+def get_student_results(student_id):
+    """
+    نتائج الطالب (op.student.grade)، الأحدث الأول. كل درجة غالبًا تابعة لكشف نتيجة (op.student.result)
+    حالته draft/review/confirmed: بنعرض بس الدرجات اللي كشفها اتعمد (confirmed) أو اللي مالهاش كشف أصلًا
+    (سجلات قديمة)، عشان الطالب مايشوفش درجة لسه بتتراجع.
+    """
+    uid, models = _get_connection()
+    rows = models.execute_kw(
+        ODOO_DB, uid, ODOO_PASSWORD,
+        "op.student.grade", "search_read",
+        [[["student_id", "=", student_id],
+          "|", ["result_id", "=", False], ["result_id.state", "=", "confirmed"]]],
+        {"fields": ["course_id", "date", "grade", "state", "timing_id", "next_course"],
+         "order": "date desc, id desc", "limit": PORTAL_LIMIT},
+    )
+    return [{
+        "course": _m2o_name(row.get("course_id")),
+        "date": row.get("date") or None,
+        "grade": _money(row.get("grade")),
+        "result": row.get("state") if row.get("state") in _GRADE_STATES else None,
+        "timing": _m2o_name(row.get("timing_id")),
+        "next_course": bool(row.get("next_course")),
+    } for row in rows]

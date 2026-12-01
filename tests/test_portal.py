@@ -28,6 +28,8 @@ ENROLLMENTS = [{"course": "Arabic Level 1", "batch": "G-101", "start_date": "202
                 "study_type": "group", "timing": "9:00 - 11:00"}]
 INVOICES = [{"number": "INV/2026/0001", "refund": False, "date": "2026-10-01", "due_date": "2026-10-15",
              "total": 100.0, "due": 40.0, "payment_state": "not_paid", "currency": "USD"}]
+RESULTS = [{"course": "Arabic Level 1", "date": "2026-11-28", "grade": 87.5, "result": "pass", "timing": "9:00 - 11:00",
+            "next_course": True}]
 FEES = [{"item": "Level 2", "amount": 100.0, "date": "2026-12-01", "due_date": "2026-12-15"}]
 MOODLE_USER = {"id": 41, "email": EMAIL, "username": EMAIL}
 COURSES = [
@@ -92,12 +94,14 @@ class PortalEndpointTests(WebhookTestCase):
         self.enrollments = mock.Mock(return_value=ENROLLMENTS)
         self.invoices = mock.Mock(return_value=INVOICES)
         self.fees = mock.Mock(return_value=FEES)
+        self.results = mock.Mock(return_value=RESULTS)
         for patcher in (
             mock.patch.object(A, "PORTAL_SECRET", SECRET),
             mock.patch.object(A, "find_students_for_portal", self.find_students),
             mock.patch.object(A, "get_student_enrollments", self.enrollments),
             mock.patch.object(A, "get_student_invoices", self.invoices),
             mock.patch.object(A, "get_student_upcoming_fees", self.fees),
+            mock.patch.object(A, "get_student_results", self.results),
         ):
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -117,6 +121,8 @@ class PortalEndpointTests(WebhookTestCase):
         self.assertEqual(data["enrollments"], ENROLLMENTS)
         self.assertEqual(data["invoices"], INVOICES)
         self.assertEqual(data["upcoming_fees"], FEES)
+        self.assertEqual(data["results"], RESULTS)
+        self.results.assert_called_once_with(7)
         self.invoices.assert_called_once_with(7, 70)
         self.enrollments.assert_called_once_with(7)
         self.assertNotIn("odoo_id", data["student"])
@@ -187,6 +193,7 @@ class PortalEndpointTests(WebhookTestCase):
         self.assertIsNone(data["student"])
         self.assertEqual(len(data["moodle_courses"]), 2)
         self.assertIsNone(data["invoices"])
+        self.assertIsNone(data["results"])
         self.assertEqual(data["unavailable"], ["odoo"])
 
     def test_moodle_down_still_shows_the_profile(self):
@@ -205,6 +212,21 @@ class PortalEndpointTests(WebhookTestCase):
         self.assertEqual(data["enrollments"], ENROLLMENTS)
         self.assertEqual(data["upcoming_fees"], FEES)
         self.assertEqual(data["unavailable"], ["odoo"])
+
+    def test_failing_results_do_not_hide_the_rest(self):
+        self.results.side_effect = OSError("timed out")
+        data = self.get().get_json()
+        self.assertEqual(data["status"], "ok")
+        self.assertIsNone(data["results"])
+        self.assertEqual(data["invoices"], INVOICES)
+        self.assertEqual(data["unavailable"], ["odoo"])
+
+    def test_moodle_only_student_gets_empty_odoo_sections(self):
+        self.find_students.return_value = []
+        data = self.get().get_json()
+        self.assertEqual(data["status"], "ok")
+        self.assertEqual(data["results"], [])
+        self.results.assert_not_called()
 
     def test_profile_is_still_shown_when_moodle_and_an_odoo_section_fail(self):
         self.invoices.side_effect = OSError("timed out")
@@ -278,6 +300,23 @@ class OdooPortalLookupTests(unittest.TestCase):
                          [{"item": "Level 2", "amount": 100.0, "date": "2026-12-01", "due_date": None}])
         domain = self.models.execute_kw.call_args[0][5][0]
         self.assertEqual(domain, [["student_id", "=", 7], ["state", "=", "draft"]])
+
+    def test_results_show_only_confirmed_or_unattached_grades(self):
+        self.models.execute_kw.return_value = [
+            {"id": 1, "course_id": [5, "Arabic Level 1"], "date": "2026-11-28", "grade": 87.456, "state": "pass",
+             "timing_id": [3, "9:00 - 11:00"], "next_course": True},
+            {"id": 2, "course_id": False, "date": False, "grade": False, "state": "weird", "timing_id": False,
+             "next_course": False},
+        ]
+        self.assertEqual(O.get_student_results(7), [
+            {"course": "Arabic Level 1", "date": "2026-11-28", "grade": 87.46, "result": "pass",
+             "timing": "9:00 - 11:00", "next_course": True},
+            {"course": "", "date": None, "grade": None, "result": None, "timing": "", "next_course": False},
+        ])
+        args = self.models.execute_kw.call_args[0]
+        self.assertEqual(args[3:5], ("op.student.grade", "search_read"))
+        self.assertEqual(args[5][0], [["student_id", "=", 7],
+                                      "|", ["result_id", "=", False], ["result_id.state", "=", "confirmed"]])
 
     def test_empty_email_does_not_query(self):
         self.assertEqual(O.find_students_for_portal("  "), [])

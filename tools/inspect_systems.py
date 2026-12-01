@@ -64,6 +64,11 @@ def inspect_odoo():
         uid = common.authenticate(ODOO_DB, ODOO_USERNAME, ODOO_PASSWORD, {})
     except Exception as exc:
         print("connection failed:", short_error(exc))
+        if "does not exist" in str(exc):
+            try:  # أسماء قواعد البيانات بس (مش بيانات طلاب) عشان نصلح ODOO_DB
+                print("databases on this server:", xmlrpc.client.ServerProxy(f"{ODOO_URL}/xmlrpc/2/db").list())
+            except Exception as list_exc:
+                print("cannot list databases:", short_error(list_exc))
         return
     if not uid:
         print("authentication failed")
@@ -164,37 +169,61 @@ def inspect_odoo():
             print(f"  {name}: {info.get('type')}{extra}{stored}")
 
 
+MOODLE_WANTED = [
+    "core_user_get_users", "core_enrol_get_users_courses", "gradereport_overview_get_course_grades",
+    "gradereport_user_get_grade_items", "core_completion_get_course_completion_status",
+    "core_calendar_get_action_events_by_timesort", "mod_attendance_get_sessions",
+]
+
+
+def moodle_post(wsfunction, params=None):
+    """يرجع (HTTP code, JSON أو None). User-Agent صريح لأن Cloudflare بيرفض Python-urllib (error 1010)."""
+    payload = {"wstoken": MOODLE_TOKEN, "wsfunction": wsfunction, "moodlewsrestformat": "json"}
+    payload.update(params or {})
+    req = urllib.request.Request(f"{MOODLE_URL}/webservice/rest/server.php",
+                                 data=urllib.parse.urlencode(payload).encode(),
+                                 headers={"User-Agent": "fajr-portal-inspect/1.0"})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            return resp.status, json.load(resp)
+    except urllib.error.HTTPError as exc:
+        body = exc.read(2000).decode("utf-8", "replace")
+        cf = " (Cloudflare error 1010: User-Agent blocked)" if "1010" in body else ""
+        return exc.code, {"exception": "http", "errorcode": f"HTTP {exc.code}{cf}"}
+
+
 def inspect_moodle():
     section("Moodle")
     if not (MOODLE_URL and MOODLE_TOKEN):
         print("Moodle variables are incomplete - skipped")
         return
-    data = urllib.parse.urlencode({
-        "wstoken": MOODLE_TOKEN, "wsfunction": "core_webservice_get_site_info", "moodlewsrestformat": "json",
-    }).encode()
     try:
-        with urllib.request.urlopen(f"{MOODLE_URL}/webservice/rest/server.php", data=data, timeout=20) as resp:
-            info = json.load(resp)
-    except urllib.error.HTTPError as exc:
-        print(f"request failed: HTTP {exc.code} {exc.reason}")
-        return
+        _, info = moodle_post("core_webservice_get_site_info")
     except Exception as exc:
         print("request failed:", type(exc).__name__, str(getattr(exc, "reason", ""))[:120])
         return
-    if isinstance(info, dict) and "exception" in info:
-        print("error:", info.get("errorcode"))
+    if isinstance(info, dict) and "exception" not in info:
+        print("release:", info.get("release"))
+        functions = sorted(f["name"] for f in info.get("functions", []))
+        print(f"allowed functions ({len(functions)}):")
+        for name in functions:
+            print("  " + name)
+        print("useful for the portal but NOT allowed:",
+              ", ".join(w for w in MOODLE_WANTED if w not in functions) or "none")
         return
-    print("release:", info.get("release"))
-    functions = sorted(f["name"] for f in info.get("functions", []))
-    print(f"allowed functions ({len(functions)}):")
-    for name in functions:
-        print("  " + name)
-    wanted = [
-        "core_enrol_get_users_courses", "gradereport_overview_get_course_grades", "gradereport_user_get_grade_items",
-        "core_completion_get_course_completion_status", "core_calendar_get_action_events_by_timesort",
-        "mod_attendance_get_sessions",
-    ]
-    print("useful for the portal but NOT allowed:", ", ".join(w for w in wanted if w not in functions) or "none")
+    print("core_webservice_get_site_info:", info.get("errorcode"))
+    # من غير site_info مانقدرش نعرف القائمة، فنجرب كل دالة بمعاملات فاضية (userid=0 / إيميل وهمي)
+    print("probing each function (accessexception = not added to the token's service):")
+    probe = {"core_user_get_users": {"criteria[0][key]": "email",
+                                     "criteria[0][value]": "nobody@example.invalid"}}
+    for name in MOODLE_WANTED:
+        _, result = moodle_post(name, probe.get(name, {"userid": 0, "courseid": 0}))
+        if isinstance(result, dict) and "exception" in result:
+            code = result.get("errorcode")
+            state = "NOT allowed" if code == "accessexception" else f"allowed? ({code})"
+        else:
+            state = "allowed"
+        print(f"  {name:46} {state}")
 
 
 if __name__ == "__main__":

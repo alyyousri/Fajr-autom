@@ -2,7 +2,7 @@
 /**
  * WPCode Snippet: بوابة الطالب (المرحلة 1 - عرض فقط)
  *
- * الشورت كود [fajr_student_portal] بيعرض للطالب اللي عامل تسجيل دخول: بياناته ودراسته وفواتيره من Odoo،
+ * الشورت كود [fajr_student_portal] بيعرض للطالب اللي عامل تسجيل دخول: بياناته ودراسته ونتايجه وفواتيره من Odoo،
  * وكورساته الأون لاين من Moodle.
  * ووردبريس مافيهوش أي بيانات دخول لـ Odoo أو Moodle: بيبعت لخدمة Fajr-autom (من السيرفر، مش من المتصفح)
  * توكن موقّع قصير العمر فيه إيميل المستخدم الحالي، والخدمة هي اللي بتجيب البيانات.
@@ -69,7 +69,14 @@ function fajr_portal_text($key) {
         'no_courses'   => 'You are not enrolled in any online course yet.',
         'progress'     => 'Progress',
         'completed'    => 'Completed',
-        'group'        => 'Group',
+        'results'      => 'My results',
+        'no_results'   => 'No results yet.',
+        'grade'        => 'Grade',
+        'result'       => 'Result',
+        'pass'         => 'Passed',
+        'fail'         => 'Not passed',
+        'continuous'   => 'Continuing',
+        'next_course'  => 'Can move to the next level',
     );
     return isset($texts[$key]) ? $texts[$key] : $key;
 }
@@ -203,6 +210,22 @@ function fajr_portal_shortcode() {
             $rows[] = array(fajr_portal_val($e, 'course'), fajr_portal_val($e, 'batch'), $dates, fajr_portal_val($e, 'timing'));
         }
         $out .= fajr_portal_table('studies', 'no_studies', array('course', 'batch', 'dates', 'timing'), $rows);
+    }
+
+    if (isset($data['results']) && is_array($data['results'])) {
+        $rows = array();
+        foreach ($data['results'] as $r) {
+            $result = fajr_portal_val($r, 'result');
+            if ($result !== '') {
+                $result = fajr_portal_text($result);
+                if (!empty($r['next_course'])) {
+                    $result .= ' - ' . fajr_portal_text('next_course');
+                }
+            }
+            $grade = (isset($r['grade']) && is_numeric($r['grade'])) ? rtrim(rtrim(number_format((float) $r['grade'], 2), '0'), '.') : '';
+            $rows[] = array(fajr_portal_val($r, 'course'), fajr_portal_val($r, 'date'), $grade, $result);
+        }
+        $out .= fajr_portal_table('results', 'no_results', array('course', 'date', 'grade', 'result'), $rows);
     }
 
     if (isset($data['invoices']) && is_array($data['invoices'])) {

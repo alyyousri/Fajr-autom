@@ -47,7 +47,7 @@ Typical lines: `OK (200): {"status":"success",...}`, `{"status":"skipped",...}` 
 ## Student portal snippet
 
 `portal-snippet.php` is a **separate** WPCode PHP snippet. It adds the shortcode `[fajr_student_portal]`, which shows the
-logged-in user's details (Odoo) and courses (Moodle). Visitors who are not logged in see a login link.
+logged-in user's details, studies, results, invoices and upcoming fees (Odoo) and online courses (Moodle). Visitors who are not logged in see a login link.
 
 1. WPCode → Add New → PHP Snippet, paste `portal-snippet.php` without the first `<?php` line, activate.
 2. Define the secret in `wp-config.php` (same value as `PORTAL_SECRET` on the server, **different** from the webhook

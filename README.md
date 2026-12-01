@@ -92,14 +92,19 @@ A logged-in WordPress user sees their own data through the shortcode `[fajr_stud
   `PORTAL_SECRET` (a different value from `WEBHOOK_SECRET`) containing the logged-in user's email, and calls
   `GET /portal/me` with the header `X-Portal-Token`. The service identifies the student **only** from that token.
 - The response contains, from Odoo: the student (`op.student`: name, code, group), studies (`op.student.course` +
-  `op.batch`), posted invoices with the amount still due (`account.move`) and upcoming fees
+  `op.batch`), results (`op.student.grade`: course, date, grade, passed / not passed / continuing, can move to the next
+  level; only grades whose result sheet `op.student.result` is confirmed, or that have none), posted invoices with the amount still due (`account.move`) and upcoming fees
   (`op.student.fees.details` in draft); from Moodle: the visible courses with progress. On-site students usually have
   no Moodle account: they get an empty course list. Each section is limited to 50 records.
 - `404 not_linked`: no Odoo student and no Moodle courses for that email. `409 ambiguous`: the email belongs to more than
   one Odoo student or Moodle account, so nothing is shown. A source or section that fails is `null` and listed in
   `unavailable`; the rest is still shown. Neither Odoo nor Moodle answering = `503`. Without `PORTAL_SECRET` the endpoint returns `503`.
 - The Moodle web-service user must be allowed to call **`core_enrol_get_users_courses`** (add it to the external
-  service's function list).
+  service's function list). As of 2026-12-01 it is **not** allowed (Moodle answers `accessexception`), so every student
+  with a Moodle account gets `moodle_courses: null` and `unavailable: ["moodle"]` until it is added.
+- `tools/inspect_systems.py` is a read-only check of both systems (model/field names, counts, payment provider states,
+  allowed Moodle functions; no student data). Run it with the service's environment variables:
+  `python -I tools/inspect_systems.py`.
 - **WordPress must prove the email belongs to the user**: the default WordPress registration does (the password is set
   from a link emailed to that address). A registration form that lets users choose a password without confirming the
   email would let anyone see another student's data.

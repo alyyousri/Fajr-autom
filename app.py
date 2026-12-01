@@ -22,7 +22,7 @@ from flask import Flask, Response, jsonify, request
 # ===== Odoo Integration =====
 from odoo_service import (
     create_odoo_student, find_students_for_portal, get_student_enrollments, get_student_invoices,
-    get_student_upcoming_fees, normalize_gender,
+    get_student_results, get_student_upcoming_fees, normalize_gender,
 )
 from portal_tokens import verify_portal_token
 from reset_tokens import create_token, verify_token
@@ -892,12 +892,13 @@ def portal_me():
     if students is not None and len(students) > 1:
         logger.warning("Portal: %d Odoo students share the email %s", len(students), _mask_email(email))
         return _portal_json({"status": "ambiguous"}, 409)
-    odoo_sections = {"enrollments": None, "invoices": None, "upcoming_fees": None}
+    odoo_sections = {"enrollments": None, "results": None, "invoices": None, "upcoming_fees": None}
     if students:
         record = students[0]
         student = {key: record[key] for key in ("name", "code", "category")}
         loaders = {
             "enrollments": lambda: get_student_enrollments(record["odoo_id"]),
+            "results": lambda: get_student_results(record["odoo_id"]),
             "invoices": lambda: get_student_invoices(record["odoo_id"], record.get("partner_id")),
             "upcoming_fees": lambda: get_student_upcoming_fees(record["odoo_id"]),
         }
@@ -909,7 +910,7 @@ def portal_me():
                 if "odoo" not in unavailable:
                     unavailable.append("odoo")
     elif students is not None:
-        odoo_sections = {"enrollments": [], "invoices": [], "upcoming_fees": []}
+        odoo_sections = {"enrollments": [], "results": [], "invoices": [], "upcoming_fees": []}
 
     courses, problem = _portal_courses(email)
     if problem == "ambiguous":
