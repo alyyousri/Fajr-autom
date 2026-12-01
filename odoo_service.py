@@ -338,6 +338,15 @@ def _ilike_exact(value):
     return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
+def _m2o_name(value):
+    """many2one بيرجع [id, "الاسم"] أو False"""
+    return value[1] if isinstance(value, (list, tuple)) and len(value) > 1 else ""
+
+
+def _money(value):
+    return round(float(value), 2) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
 def find_students_for_portal(email):
     """
     كل سجلات op.student اللي إيميلها يطابق تمامًا (بدون حساسية للحالة).
@@ -352,18 +361,100 @@ def find_students_for_portal(email):
         ODOO_DB, uid, ODOO_PASSWORD,
         "op.student", "search_read",
         [[["email", "=ilike", _ilike_exact(email)]]],
-        {"fields": ["id", "name", "email", "category_id", STUDENT_CODE_FIELD], "limit": 5},
+        {"fields": ["id", "name", "email", "category_id", "partner_id", STUDENT_CODE_FIELD], "limit": 5},
     )
     students = []
     for row in rows:
         if str(row.get("email") or "").strip().lower() != email:
             continue
         category = row.get("category_id")
+        partner = row.get("partner_id")
         students.append({
             "odoo_id": row["id"],
+            "partner_id": partner[0] if isinstance(partner, (list, tuple)) and partner else None,
             "name": row.get("name") or "",
             "code": row.get(STUDENT_CODE_FIELD) or "",
-            # many2one بيرجع [id, "الاسم"] أو False
-            "category": category[1] if isinstance(category, (list, tuple)) and len(category) > 1 else "",
+            "category": _m2o_name(category),
         })
     return students
+
+
+PORTAL_LIMIT = 50  # أقصى عدد سجلات لكل قسم في البوابة
+
+
+def get_student_enrollments(student_id):
+    """الكورسات والمجموعات (op.student.course + op.batch)، الأحدث الأول"""
+    uid, models = _get_connection()
+    rows = models.execute_kw(
+        ODOO_DB, uid, ODOO_PASSWORD,
+        "op.student.course", "search_read",
+        [[["student_id", "=", student_id]]],
+        {"fields": ["course_id", "batch_id"], "order": "id desc", "limit": PORTAL_LIMIT},
+    )
+    batch_ids = sorted({r["batch_id"][0] for r in rows if isinstance(r.get("batch_id"), (list, tuple))})
+    batches = {}
+    if batch_ids:
+        for batch in models.execute_kw(
+            ODOO_DB, uid, ODOO_PASSWORD, "op.batch", "read", [batch_ids],
+            {"fields": ["name", "start_date", "end_date", "study_type", "timing_id"]},
+        ):
+            batches[batch["id"]] = batch
+    enrollments = []
+    for row in rows:
+        batch_ref = row.get("batch_id")
+        batch = batches.get(batch_ref[0], {}) if isinstance(batch_ref, (list, tuple)) else {}
+        enrollments.append({
+            "course": _m2o_name(row.get("course_id")),
+            "batch": batch.get("name") or _m2o_name(batch_ref),
+            "start_date": batch.get("start_date") or None,
+            "end_date": batch.get("end_date") or None,
+            "study_type": batch.get("study_type") or None,
+            "timing": _m2o_name(batch.get("timing_id")),
+        })
+    return enrollments
+
+
+def get_student_invoices(student_id, partner_id):
+    """
+    فواتير الطالب المرحّلة (account.move): بالطالب نفسه أو بالـ partner بتاعه (الفواتير القديمة ممكن
+    تكون من غير student_id). المسودات والملغية مابتظهرش.
+    """
+    uid, models = _get_connection()
+    owner = [["student_id", "=", student_id]]
+    if partner_id:
+        owner = ["|", ["student_id", "=", student_id], ["partner_id", "=", partner_id]]
+    rows = models.execute_kw(
+        ODOO_DB, uid, ODOO_PASSWORD,
+        "account.move", "search_read",
+        [[["type", "in", ["out_invoice", "out_refund"]], ["state", "=", "posted"]] + owner],
+        {"fields": ["name", "type", "invoice_date", "invoice_date_due", "amount_total", "amount_residual",
+                    "invoice_payment_state", "currency_id"],
+         "order": "invoice_date desc, id desc", "limit": PORTAL_LIMIT},
+    )
+    return [{
+        "number": row.get("name") or "",
+        "refund": row.get("type") == "out_refund",
+        "date": row.get("invoice_date") or None,
+        "due_date": row.get("invoice_date_due") or None,
+        "total": _money(row.get("amount_total")),
+        "due": _money(row.get("amount_residual")),
+        "payment_state": row.get("invoice_payment_state") or None,
+        "currency": _m2o_name(row.get("currency_id")),
+    } for row in rows]
+
+
+def get_student_upcoming_fees(student_id):
+    """أقساط/مصروفات متسجلة على الطالب لسه ماتعملهاش فاتورة (op.student.fees.details state=draft)"""
+    uid, models = _get_connection()
+    rows = models.execute_kw(
+        ODOO_DB, uid, ODOO_PASSWORD,
+        "op.student.fees.details", "search_read",
+        [[["student_id", "=", student_id], ["state", "=", "draft"]]],
+        {"fields": ["product_id", "amount", "date", "due_date"], "order": "date asc, id asc", "limit": PORTAL_LIMIT},
+    )
+    return [{
+        "item": _m2o_name(row.get("product_id")),
+        "amount": _money(row.get("amount")),
+        "date": row.get("date") or None,
+        "due_date": row.get("due_date") or None,
+    } for row in rows]

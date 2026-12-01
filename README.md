@@ -91,11 +91,13 @@ A logged-in WordPress user sees their own data through the shortcode `[fajr_stud
 - WordPress holds no Odoo or Moodle credentials. On the server, it signs a token valid for 2 minutes with
   `PORTAL_SECRET` (a different value from `WEBHOOK_SECRET`) containing the logged-in user's email, and calls
   `GET /portal/me` with the header `X-Portal-Token`. The service identifies the student **only** from that token.
-- The response contains the student from Odoo (`op.student`: name, code, group) and the visible Moodle courses with
-  progress. On-site students usually have no Moodle account: they get an empty course list.
+- The response contains, from Odoo: the student (`op.student`: name, code, group), studies (`op.student.course` +
+  `op.batch`), posted invoices with the amount still due (`account.move`) and upcoming fees
+  (`op.student.fees.details` in draft); from Moodle: the visible courses with progress. On-site students usually have
+  no Moodle account: they get an empty course list. Each section is limited to 50 records.
 - `404 not_linked`: no Odoo student and no Moodle courses for that email. `409 ambiguous`: the email belongs to more than
-  one Odoo student or Moodle account, so nothing is shown. If only one of Odoo/Moodle is down, the other is still shown
-  and listed in `unavailable`. Both down = `503`. Without `PORTAL_SECRET` the endpoint returns `503`.
+  one Odoo student or Moodle account, so nothing is shown. A source or section that fails is `null` and listed in
+  `unavailable`; the rest is still shown. Neither Odoo nor Moodle answering = `503`. Without `PORTAL_SECRET` the endpoint returns `503`.
 - The Moodle web-service user must be allowed to call **`core_enrol_get_users_courses`** (add it to the external
   service's function list).
 - **WordPress must prove the email belongs to the user**: the default WordPress registration does (the password is set

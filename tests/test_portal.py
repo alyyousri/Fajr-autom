@@ -23,7 +23,12 @@ import portal_tokens as P  # noqa: E402
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SECRET = "portal-secret-0123456789abcdefghijklmnop"
 EMAIL = "student@example.com"
-STUDENT = {"odoo_id": 7, "name": "Sara Ali", "code": "FM-2005-NCR-001634", "category": "Online Group"}
+STUDENT = {"odoo_id": 7, "partner_id": 70, "name": "Sara Ali", "code": "FM-2005-NCR-001634", "category": "Online Group"}
+ENROLLMENTS = [{"course": "Arabic Level 1", "batch": "G-101", "start_date": "2026-10-01", "end_date": "2026-12-01",
+                "study_type": "group", "timing": "9:00 - 11:00"}]
+INVOICES = [{"number": "INV/2026/0001", "refund": False, "date": "2026-10-01", "due_date": "2026-10-15",
+             "total": 100.0, "due": 40.0, "payment_state": "not_paid", "currency": "USD"}]
+FEES = [{"item": "Level 2", "amount": 100.0, "date": "2026-12-01", "due_date": "2026-12-15"}]
 MOODLE_USER = {"id": 41, "email": EMAIL, "username": EMAIL}
 COURSES = [
     {"id": 20, "fullname": "Placement test", "progress": 33.3333, "completed": False, "visible": 1},
@@ -84,9 +89,15 @@ class PortalEndpointTests(WebhookTestCase):
         self.moodle.users = [MOODLE_USER]
         self.moodle.overrides["core_enrol_get_users_courses"] = COURSES
         self.find_students = mock.Mock(return_value=[dict(STUDENT)])
+        self.enrollments = mock.Mock(return_value=ENROLLMENTS)
+        self.invoices = mock.Mock(return_value=INVOICES)
+        self.fees = mock.Mock(return_value=FEES)
         for patcher in (
             mock.patch.object(A, "PORTAL_SECRET", SECRET),
             mock.patch.object(A, "find_students_for_portal", self.find_students),
+            mock.patch.object(A, "get_student_enrollments", self.enrollments),
+            mock.patch.object(A, "get_student_invoices", self.invoices),
+            mock.patch.object(A, "get_student_upcoming_fees", self.fees),
         ):
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -103,7 +114,13 @@ class PortalEndpointTests(WebhookTestCase):
         data = response.get_json()
         self.assertEqual(data["status"], "ok")
         self.assertEqual(data["student"], {"name": "Sara Ali", "code": "FM-2005-NCR-001634", "category": "Online Group"})
-        self.assertEqual(data["courses"], [
+        self.assertEqual(data["enrollments"], ENROLLMENTS)
+        self.assertEqual(data["invoices"], INVOICES)
+        self.assertEqual(data["upcoming_fees"], FEES)
+        self.invoices.assert_called_once_with(7, 70)
+        self.enrollments.assert_called_once_with(7)
+        self.assertNotIn("odoo_id", data["student"])
+        self.assertEqual(data["moodle_courses"], [
             {"id": 20, "name": "Placement test", "progress": 33, "completed": False},
             {"id": 21, "name": "Level 1", "progress": None, "completed": True},
         ])
@@ -144,7 +161,7 @@ class PortalEndpointTests(WebhookTestCase):
         self.moodle.users = []
         data = self.get().get_json()
         self.assertEqual(data["status"], "ok")
-        self.assertEqual(data["courses"], [])
+        self.assertEqual(data["moodle_courses"], [])
         self.assertNotIn("core_enrol_get_users_courses", self.moodle.functions())
 
     def test_unknown_email_is_not_linked(self):
@@ -168,15 +185,33 @@ class PortalEndpointTests(WebhookTestCase):
         data = self.get().get_json()
         self.assertEqual(data["status"], "ok")
         self.assertIsNone(data["student"])
-        self.assertEqual(len(data["courses"]), 2)
+        self.assertEqual(len(data["moodle_courses"]), 2)
+        self.assertIsNone(data["invoices"])
         self.assertEqual(data["unavailable"], ["odoo"])
 
     def test_moodle_down_still_shows_the_profile(self):
         self.moodle.overrides["core_enrol_get_users_courses"] = FakeResponse(status_code=502, bad_json=True)
         data = self.get().get_json()
         self.assertEqual(data["status"], "ok")
-        self.assertIsNone(data["courses"])
+        self.assertIsNone(data["moodle_courses"])
+        self.assertEqual(data["invoices"], INVOICES)
         self.assertEqual(data["unavailable"], ["moodle"])
+
+    def test_one_failing_odoo_section_does_not_hide_the_others(self):
+        self.invoices.side_effect = OSError("timed out")
+        data = self.get().get_json()
+        self.assertEqual(data["status"], "ok")
+        self.assertIsNone(data["invoices"])
+        self.assertEqual(data["enrollments"], ENROLLMENTS)
+        self.assertEqual(data["upcoming_fees"], FEES)
+        self.assertEqual(data["unavailable"], ["odoo"])
+
+    def test_profile_is_still_shown_when_moodle_and_an_odoo_section_fail(self):
+        self.invoices.side_effect = OSError("timed out")
+        self.moodle.overrides["core_user_get_users"] = A.requests.ConnectionError("down")
+        response = self.get()
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["unavailable"], ["odoo", "moodle"])
 
     def test_both_down_is_503(self):
         self.find_students.side_effect = OSError("timed out")
@@ -206,9 +241,43 @@ class OdooPortalLookupTests(unittest.TestCase):
             {"id": 9, "name": "Other", "email": "saraxali@example.com", "category_id": False, O.STUDENT_CODE_FIELD: False},
         ]
         result = O.find_students_for_portal(" sara_ali@example.com ")
-        self.assertEqual(result, [{"odoo_id": 7, "name": "Sara", "code": "FM-1", "category": "Online Group"}])
+        self.assertEqual(result, [{"odoo_id": 7, "partner_id": None, "name": "Sara", "code": "FM-1", "category": "Online Group"}])
         domain = self.models.execute_kw.call_args[0][5][0]
         self.assertEqual(domain, [["email", "=ilike", "sara\\_ali@example.com"]])
+
+    def test_invoices_cover_the_student_or_its_partner_and_only_posted_ones(self):
+        self.models.execute_kw.return_value = [{
+            "id": 3, "name": "INV/1", "type": "out_invoice", "invoice_date": "2026-10-01", "invoice_date_due": False,
+            "amount_total": 100, "amount_residual": 40, "invoice_payment_state": "not_paid", "currency_id": [2, "USD"],
+        }]
+        result = O.get_student_invoices(7, 70)
+        self.assertEqual(result, [{"number": "INV/1", "refund": False, "date": "2026-10-01", "due_date": None,
+                                   "total": 100.0, "due": 40.0, "payment_state": "not_paid", "currency": "USD"}])
+        args = self.models.execute_kw.call_args[0]
+        self.assertEqual(args[3:5], ("account.move", "search_read"))
+        self.assertEqual(args[5][0], [["type", "in", ["out_invoice", "out_refund"]], ["state", "=", "posted"],
+                                      "|", ["student_id", "=", 7], ["partner_id", "=", 70]])
+
+    def test_enrollments_join_the_batch(self):
+        self.models.execute_kw.side_effect = [
+            [{"id": 1, "course_id": [5, "Arabic Level 1"], "batch_id": [9, "G-101"]},
+             {"id": 2, "course_id": [6, "Quran"], "batch_id": False}],
+            [{"id": 9, "name": "G-101", "start_date": "2026-10-01", "end_date": False, "study_type": "group",
+              "timing_id": [3, "9:00 - 11:00"]}],
+        ]
+        self.assertEqual(O.get_student_enrollments(7), [
+            {"course": "Arabic Level 1", "batch": "G-101", "start_date": "2026-10-01", "end_date": None,
+             "study_type": "group", "timing": "9:00 - 11:00"},
+            {"course": "Quran", "batch": "", "start_date": None, "end_date": None, "study_type": None, "timing": ""},
+        ])
+
+    def test_upcoming_fees_are_the_draft_fee_lines(self):
+        self.models.execute_kw.return_value = [{"id": 1, "product_id": [4, "Level 2"], "amount": 100, "date": "2026-12-01",
+                                                "due_date": False}]
+        self.assertEqual(O.get_student_upcoming_fees(7),
+                         [{"item": "Level 2", "amount": 100.0, "date": "2026-12-01", "due_date": None}])
+        domain = self.models.execute_kw.call_args[0][5][0]
+        self.assertEqual(domain, [["student_id", "=", 7], ["state", "=", "draft"]])
 
     def test_empty_email_does_not_query(self):
         self.assertEqual(O.find_students_for_portal("  "), [])

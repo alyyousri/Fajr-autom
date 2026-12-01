@@ -10,6 +10,7 @@ inspect_systems.py - فحص قراءة فقط لـ Odoo و Moodle عشان نص�
 """
 import json
 import os
+import urllib.error
 import urllib.parse
 import urllib.request
 import xmlrpc.client
@@ -31,11 +32,11 @@ CANDIDATE_MODELS = [
     "op.session", "op.timing", "op.attendance.sheet", "op.attendance.line",
     "op.admission", "op.admission.register",
     "helpdesk.ticket", "approval.request", "project.task", "crm.lead",
+    "op.student.grade", "student.evaluation", "op.batch.line", "payment.acquirer", "payment.transaction",
 ]
-# الموديلات اللي نطبع حقولها (أسماء وأنواع بس)
+# الموديلات اللي نطبع حقولها (أسماء وأنواع بس). الجولة الأولى شملت op.student و account.move وغيرهم
 FIELDS_OF = [
-    "op.student", "op.student.course", "op.batch", "op.student.fees.details",
-    "op.marksheet.line", "op.result.line", "op.session", "op.attendance.line", "account.move",
+    "op.student.grade", "student.evaluation", "op.timing", "op.batch.line", "op.course", "payment.acquirer",
 ]
 INTERESTING_MODULES = (
     "openeducat", "op_", "account", "sale", "payment", "website", "helpdesk", "approval",
@@ -121,6 +122,9 @@ def inspect_odoo():
             ("op.student.course", [["student_id", "in", student_ids]]),
             ("op.marksheet.line", [["student_id", "in", student_ids]]),
             ("op.attendance.line", [["student_id", "in", student_ids]]),
+            ("op.student.grade", [["student_id", "in", student_ids]]),
+            ("student.evaluation", [["student_id", "in", student_ids]]),
+            ("account.move (with student_id)", [["student_id", "in", student_ids], ["type", "=", "out_invoice"]]),
         ]
         for label, domain in checks:
             model = label.split(" ")[0]
@@ -128,6 +132,13 @@ def inspect_odoo():
                 print(f"  {label:34} {call(model, 'search_count', [domain])}")
             except Exception as exc:
                 print(f"  {label:34} n/a ({short_error(exc)})")
+    except Exception as exc:
+        print("no access:", short_error(exc))
+
+    section("Online payment providers (payment.acquirer: name / provider / state only)")
+    try:
+        for row in call("payment.acquirer", "search_read", [[]], {"fields": ["name", "provider", "state"]}):
+            print(f"  {row['name']}: {row['provider']} / {row['state']}")
     except Exception as exc:
         print("no access:", short_error(exc))
 
@@ -164,8 +175,11 @@ def inspect_moodle():
     try:
         with urllib.request.urlopen(f"{MOODLE_URL}/webservice/rest/server.php", data=data, timeout=20) as resp:
             info = json.load(resp)
+    except urllib.error.HTTPError as exc:
+        print(f"request failed: HTTP {exc.code} {exc.reason}")
+        return
     except Exception as exc:
-        print("request failed:", type(exc).__name__)
+        print("request failed:", type(exc).__name__, str(getattr(exc, "reason", ""))[:120])
         return
     if isinstance(info, dict) and "exception" in info:
         print("error:", info.get("errorcode"))

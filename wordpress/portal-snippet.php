@@ -2,7 +2,8 @@
 /**
  * WPCode Snippet: بوابة الطالب (المرحلة 1 - عرض فقط)
  *
- * الشورت كود [fajr_student_portal] بيعرض للطالب اللي عامل تسجيل دخول بياناته من Odoo وكورساته من Moodle.
+ * الشورت كود [fajr_student_portal] بيعرض للطالب اللي عامل تسجيل دخول: بياناته ودراسته وفواتيره من Odoo،
+ * وكورساته الأون لاين من Moodle.
  * ووردبريس مافيهوش أي بيانات دخول لـ Odoo أو Moodle: بيبعت لخدمة Fajr-autom (من السيرفر، مش من المتصفح)
  * توكن موقّع قصير العمر فيه إيميل المستخدم الحالي، والخدمة هي اللي بتجيب البيانات.
  *
@@ -42,10 +43,33 @@ function fajr_portal_text($key) {
         'name'         => 'Name',
         'code'         => 'Student code',
         'group'        => 'Group',
-        'courses'      => 'My courses',
+        'studies'      => 'My studies',
+        'no_studies'   => 'No course registrations yet.',
+        'course'       => 'Course',
+        'batch'        => 'Group',
+        'dates'        => 'Dates',
+        'timing'       => 'Time',
+        'invoices'     => 'My invoices',
+        'no_invoices'  => 'No invoices.',
+        'number'       => 'Invoice',
+        'date'         => 'Date',
+        'total'        => 'Total',
+        'due'          => 'Still due',
+        'state'        => 'Status',
+        'paid'         => 'Paid',
+        'in_payment'   => 'Payment in progress',
+        'not_paid'     => 'Not paid',
+        'refund'       => 'Refund',
+        'total_due'    => 'Total still due',
+        'upcoming'     => 'Upcoming fees',
+        'item'         => 'Item',
+        'amount'       => 'Amount',
+        'due_date'     => 'Due date',
+        'courses'      => 'My online courses',
         'no_courses'   => 'You are not enrolled in any online course yet.',
         'progress'     => 'Progress',
         'completed'    => 'Completed',
+        'group'        => 'Group',
     );
     return isset($texts[$key]) ? $texts[$key] : $key;
 }
@@ -100,6 +124,38 @@ function fajr_portal_fetch(WP_User $user) {
     return $data;
 }
 
+function fajr_portal_val($row, $key) {
+    return (is_array($row) && isset($row[$key]) && is_scalar($row[$key])) ? (string) $row[$key] : '';
+}
+
+function fajr_portal_money($amount, $currency) {
+    if ($amount === null || !is_numeric($amount)) {
+        return '';
+    }
+    return trim(number_format((float) $amount, 2) . ' ' . $currency);
+}
+
+/** جدول بعنوان؛ كل القيم بتتعمل لها escape هنا */
+function fajr_portal_table($title_key, $empty_key, $header_keys, $rows) {
+    $out = '<h3>' . esc_html(fajr_portal_text($title_key)) . '</h3>';
+    if (empty($rows)) {
+        return $out . '<p>' . esc_html(fajr_portal_text($empty_key)) . '</p>';
+    }
+    $out .= '<table class="fajr-portal-' . esc_attr($title_key) . '"><thead><tr>';
+    foreach ($header_keys as $key) {
+        $out .= '<th>' . esc_html(fajr_portal_text($key)) . '</th>';
+    }
+    $out .= '</tr></thead><tbody>';
+    foreach ($rows as $row) {
+        $out .= '<tr>';
+        foreach ($row as $cell) {
+            $out .= '<td>' . esc_html($cell) . '</td>';
+        }
+        $out .= '</tr>';
+    }
+    return $out . '</tbody></table>';
+}
+
 function fajr_portal_shortcode() {
     // صفحة فيها بيانات شخصية: مانخليش إضافات الكاش تحفظها
     if (!defined('DONOTCACHEPAGE')) {
@@ -126,34 +182,78 @@ function fajr_portal_shortcode() {
 
     if (!empty($data['student']) && is_array($data['student'])) {
         $student = $data['student'];
-        $out .= '<h3>' . esc_html(fajr_portal_text('profile')) . '</h3><table class="fajr-portal-profile">';
-        foreach (array('name', 'code', 'category') as $field) {
+        $rows = array();
+        foreach (array('name' => 'name', 'code' => 'code', 'category' => 'group') as $field => $label) {
             if (!empty($student[$field])) {
-                $label = $field === 'category' ? 'group' : $field;
-                $out .= '<tr><th>' . esc_html(fajr_portal_text($label)) . '</th><td>' . esc_html($student[$field]) . '</td></tr>';
+                $rows[] = array(fajr_portal_text($label), $student[$field]);
             }
+        }
+        $out .= '<h3>' . esc_html(fajr_portal_text('profile')) . '</h3><table class="fajr-portal-profile">';
+        foreach ($rows as $row) {
+            $out .= '<tr><th>' . esc_html($row[0]) . '</th><td>' . esc_html($row[1]) . '</td></tr>';
         }
         $out .= '</table>';
     }
 
-    // courses = null معناه Moodle ماردش (مش "مفيش كورسات")
-    if (isset($data['courses']) && is_array($data['courses'])) {
-        $out .= '<h3>' . esc_html(fajr_portal_text('courses')) . '</h3>';
-        if (empty($data['courses'])) {
-            $out .= '<p>' . esc_html(fajr_portal_text('no_courses')) . '</p>';
-        } else {
-            $out .= '<ul class="fajr-portal-courses">';
-            foreach ($data['courses'] as $course) {
-                $line = esc_html(isset($course['name']) ? $course['name'] : '');
-                if (!empty($course['completed'])) {
-                    $line .= ' - ' . esc_html(fajr_portal_text('completed'));
-                } elseif (isset($course['progress']) && is_numeric($course['progress'])) {
-                    $line .= ' - ' . esc_html(fajr_portal_text('progress')) . ': ' . (int) $course['progress'] . '%';
-                }
-                $out .= '<li>' . $line . '</li>';
-            }
-            $out .= '</ul>';
+    // كل قسم = null معناه مصدره ماردش (مش "مفيش بيانات")، فمابنعرضش عنوانه أصلًا
+    if (isset($data['enrollments']) && is_array($data['enrollments'])) {
+        $rows = array();
+        foreach ($data['enrollments'] as $e) {
+            $dates = trim(fajr_portal_val($e, 'start_date') . ' - ' . fajr_portal_val($e, 'end_date'), ' -');
+            $rows[] = array(fajr_portal_val($e, 'course'), fajr_portal_val($e, 'batch'), $dates, fajr_portal_val($e, 'timing'));
         }
+        $out .= fajr_portal_table('studies', 'no_studies', array('course', 'batch', 'dates', 'timing'), $rows);
+    }
+
+    if (isset($data['invoices']) && is_array($data['invoices'])) {
+        $rows = array();
+        $due_by_currency = array();
+        foreach ($data['invoices'] as $inv) {
+            $currency = fajr_portal_val($inv, 'currency');
+            $state = !empty($inv['refund']) ? 'refund' : fajr_portal_val($inv, 'payment_state');
+            $rows[] = array(
+                fajr_portal_val($inv, 'number'),
+                fajr_portal_val($inv, 'date'),
+                fajr_portal_money(isset($inv['total']) ? $inv['total'] : null, $currency),
+                fajr_portal_money(isset($inv['due']) ? $inv['due'] : null, $currency),
+                $state !== '' ? fajr_portal_text($state) : '',
+            );
+            if (empty($inv['refund']) && isset($inv['due']) && is_numeric($inv['due']) && $inv['due'] > 0) {
+                $due_by_currency[$currency] = (isset($due_by_currency[$currency]) ? $due_by_currency[$currency] : 0) + $inv['due'];
+            }
+        }
+        $out .= fajr_portal_table('invoices', 'no_invoices', array('number', 'date', 'total', 'due', 'state'), $rows);
+        foreach ($due_by_currency as $currency => $amount) {
+            $out .= '<p class="fajr-portal-total"><strong>' . esc_html(fajr_portal_text('total_due')) . ':</strong> '
+                . esc_html(fajr_portal_money($amount, $currency)) . '</p>';
+        }
+    }
+
+    if (!empty($data['upcoming_fees']) && is_array($data['upcoming_fees'])) {
+        $rows = array();
+        foreach ($data['upcoming_fees'] as $fee) {
+            $rows[] = array(
+                fajr_portal_val($fee, 'item'),
+                fajr_portal_money(isset($fee['amount']) ? $fee['amount'] : null, ''),
+                fajr_portal_val($fee, 'due_date') !== '' ? fajr_portal_val($fee, 'due_date') : fajr_portal_val($fee, 'date'),
+            );
+        }
+        $out .= fajr_portal_table('upcoming', 'no_invoices', array('item', 'amount', 'due_date'), $rows);
+    }
+
+    // طلاب الأون سايت غالبًا مالهمش حساب Moodle: مابنعرضش القسم لو فاضي
+    if (!empty($data['moodle_courses']) && is_array($data['moodle_courses'])) {
+        $out .= '<h3>' . esc_html(fajr_portal_text('courses')) . '</h3><ul class="fajr-portal-courses">';
+        foreach ($data['moodle_courses'] as $course) {
+            $line = esc_html(fajr_portal_val($course, 'name'));
+            if (!empty($course['completed'])) {
+                $line .= ' - ' . esc_html(fajr_portal_text('completed'));
+            } elseif (isset($course['progress']) && is_numeric($course['progress'])) {
+                $line .= ' - ' . esc_html(fajr_portal_text('progress')) . ': ' . (int) $course['progress'] . '%';
+            }
+            $out .= '<li>' . $line . '</li>';
+        }
+        $out .= '</ul>';
     }
     return $out . '</div>';
 }

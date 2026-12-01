@@ -20,7 +20,10 @@ from dotenv import load_dotenv
 from flask import Flask, Response, jsonify, request
 
 # ===== Odoo Integration =====
-from odoo_service import create_odoo_student, find_students_for_portal, normalize_gender
+from odoo_service import (
+    create_odoo_student, find_students_for_portal, get_student_enrollments, get_student_invoices,
+    get_student_upcoming_fees, normalize_gender,
+)
 from portal_tokens import verify_portal_token
 from reset_tokens import create_token, verify_token
 
@@ -889,8 +892,24 @@ def portal_me():
     if students is not None and len(students) > 1:
         logger.warning("Portal: %d Odoo students share the email %s", len(students), _mask_email(email))
         return _portal_json({"status": "ambiguous"}, 409)
+    odoo_sections = {"enrollments": None, "invoices": None, "upcoming_fees": None}
     if students:
-        student = {key: students[0][key] for key in ("name", "code", "category")}
+        record = students[0]
+        student = {key: record[key] for key in ("name", "code", "category")}
+        loaders = {
+            "enrollments": lambda: get_student_enrollments(record["odoo_id"]),
+            "invoices": lambda: get_student_invoices(record["odoo_id"], record.get("partner_id")),
+            "upcoming_fees": lambda: get_student_upcoming_fees(record["odoo_id"]),
+        }
+        for name, load in loaders.items():
+            try:
+                odoo_sections[name] = load()
+            except Exception as exc:  # قسم واحد فشل: الباقي بيتعرض، والقسم ده null
+                logger.error("Portal: Odoo %s failed (%s)", name, type(exc).__name__)
+                if "odoo" not in unavailable:
+                    unavailable.append("odoo")
+    elif students is not None:
+        odoo_sections = {"enrollments": [], "invoices": [], "upcoming_fees": []}
 
     courses, problem = _portal_courses(email)
     if problem == "ambiguous":
@@ -899,7 +918,7 @@ def portal_me():
     if problem == "unavailable":
         unavailable.append("moodle")
 
-    if len(unavailable) == 2:
+    if students is None and problem == "unavailable":  # مفيش أي مصدر رد
         return _portal_json({"status": "error", "message": "unavailable"}, 503)
     if not unavailable and student is None and not courses:
         logger.info("Portal: no Odoo student and no Moodle courses for %s", _mask_email(email))
@@ -909,7 +928,8 @@ def portal_me():
     return _portal_json({
         "status": "ok",
         "student": student,
-        "courses": courses,
+        **odoo_sections,
+        "moodle_courses": courses,
         "unavailable": unavailable,
     })
 
