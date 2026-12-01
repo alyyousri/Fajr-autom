@@ -53,7 +53,8 @@ recorded in Odoo against their student number.
 ## Inspection round 2 (2026-12-01, run from the cloud environment with `python -I tools/inspect_systems.py`)
 - **Odoo database name**: the `ODOO_DB` value in the cloud environment does not exist on the server
   (`database ... does not exist`). The script now lists the server's databases in that case; round 2 ran against the
-  production database. → Fix `ODOO_DB` in the cloud environment (and check that Render uses the same name).
+  production database. → Fixed: `ODOO_DB` now points to the production database in the cloud environment and on Render
+  (confirmed by the owner, 2026-12-01).
 - **Results = `op.student.grade`** (90 667 records; 51 for the 200 most recent students). Fields: `student_id`,
   `course_id`, `date`, `grade` (float), `state` (pass 72 827 / fail 17 755 / continuous 85), `timing_id` → op.timing,
   `next_course` (bool: may move to the next level), `register_id`, `result_id` → `op.student.result`.
@@ -102,7 +103,7 @@ and Stripe is active. Round 2: Stripe is installed but **disabled** (no transact
 
 ## Known facts
 - Odoo: https://sys.fajr.com, **version 13.0** (OpenEduCat, `op.student`). The database name `Fajr` noted earlier does
-  not exist on the server (round 2); use the production database's name in `ODOO_DB`.
+  not exist on the server (round 2); `ODOO_DB` now holds the production database's name (cloud environment and Render).
   Odoo 13 has no API keys: the integration user authenticates with its password.
 - Moodle: https://learn.fajr.com.
 - Cloud environment `fajr-autom` allows only sys.fajr.com and learn.fajr.com.
@@ -110,10 +111,9 @@ and Stripe is active. Round 2: Stripe is installed but **disabled** (no transact
 ## Next steps
 1. Moodle admin: add `core_enrol_get_users_courses` (and `core_webservice_get_site_info`; later `gradereport_overview_get_course_grades`
    if online grades should come from Moodle) to the token's external service.
-2. Fix `ODOO_DB` in the cloud environment; confirm the value on Render.
-3. Deploy: set `PORTAL_SECRET` on Render and `FAJR_PORTAL_SECRET` in `wp-config.php`; add the shortcode page.
-4. Owner to confirm: is the `grade` a percentage (shown as a plain number now)? Should results under review stay hidden?
-5. Phase 3: enable Stripe in Odoo (keys) if payments go through Odoo's invoice page.
+2. Deploy: set `PORTAL_SECRET` on Render and `FAJR_PORTAL_SECRET` in `wp-config.php`; add the shortcode page.
+3. Owner to confirm: is the `grade` a percentage (shown as a plain number now)? Should results under review stay hidden?
+4. Phase 3: enable Stripe in Odoo (keys) if payments go through Odoo's invoice page.
 
 ## Still open
 - Service list, which have fees, Helpdesk/Approvals module or not (phase 2).
