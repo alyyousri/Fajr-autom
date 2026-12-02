@@ -91,3 +91,22 @@ After a Stripe payment the order gets a note: *Recorded in Odoo as a draft (invo
 - The code is stored in the user meta `fajr_student_code`. It is written only from the service's answers, never from
   a form, and the portal and the WooCommerce checkout use it. To unlink an account, delete that meta (e.g. with a
   user-meta plugin) and the next portal visit links it again by email.
+
+## Portal design and settings (`portal-snippet.php`)
+
+- The dashboard uses the site's identity (Blocksy palette: navy `#252A51`, red `#BA343A`, light `#EBECF2`; font
+  Tajawal; 20px cards). Colours are CSS variables at the top of `fajr_portal_css()` (`--fjp-accent`, `--fjp-red`, …).
+- Avatar by the student's gender in Odoo: a built-in grey male/female silhouette. To use your own images, upload them
+  to the Media Library and add their links in `wp-config.php`:
+  `define('FAJR_PORTAL_AVATAR_MALE', 'https://…/male.png');` and `define('FAJR_PORTAL_AVATAR_FEMALE', '…');`
+- Arabic labels: translate the texts in `fajr_portal_text()` and add `define('FAJR_PORTAL_DIR', 'rtl');`.
+
+## Student code in Fluent Forms
+
+The portal snippet also adds, for any Fluent Forms form:
+
+- the SmartCode **`{fajr_student_code}`**: put it as the *Default Value* of a text field, and a logged-in student
+  sees their code already filled in (empty for visitors or accounts not linked yet);
+- enforcement: a field whose *Name Attribute* is **`student_code`** is overwritten on submission with the code saved
+  on the logged-in student's account, so nobody can submit another student's code. Visitors type it themselves.
+  Recommended: name the field `student_code`, default value `{fajr_student_code}`, and optionally make it read-only.

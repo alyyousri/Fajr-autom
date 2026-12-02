@@ -905,7 +905,7 @@ def portal_me():
     odoo_sections = {"enrollments": None, "results": None, "invoices": None, "upcoming_fees": None}
     if students:
         record = students[0]
-        student = {key: record[key] for key in ("name", "code", "category")}
+        student = {key: record.get(key) for key in ("name", "code", "category", "gender")}
         loaders = {
             "enrollments": lambda: get_student_enrollments(record["odoo_id"]),
             "results": lambda: get_student_results(record["odoo_id"]),
