@@ -97,29 +97,41 @@ Rules: email shared by several Odoo students or Moodle accounts → `409 ambiguo
 Nothing found anywhere → `404 not_linked`. A source or section that fails is `null` and listed in `unavailable`;
 the rest is still shown. Up to 50 records per section.
 
-## Phase 3 – payments (owner's decision, 2026-12-02)
-- **Payments are taken on WordPress, not in Odoo**, and every payment must be **recorded in Odoo**:
-  - book purchases → **WooCommerce** (already live);
-  - registration fees → **Fluent Forms** payment forms (already live);
-  - other items later (services, …).
-- Odoo's own Stripe acquirer stays disabled; Odoo's invoice payment page is not used.
-- What Odoo already has (read-only check, 2026-12-02): sales journals for registration (`التسجيل`) and book sales
-  (`مبيعات الكتب`, EGP), bank journals for the gateways (Stripe, PayTabs USD, Paytabs, CowPay USD), currencies EGP,
-  USD, EUR, GBP, SAR, a `كتب` product category, 506 saleable products. Several journals exist more than once
-  (probably one per company/branch).
-- Proposed flow (same pattern as the registration webhook): WooCommerce `order paid` / Fluent Forms `payment
-  succeeded` → WordPress posts a signed webhook to the service → the service finds the student (or partner) by email
-  → creates and posts an `account.move` (`out_invoice`) in the right sales journal with the order lines → registers an
-  `account.payment` in the gateway's bank journal and reconciles it. The WordPress order/entry ID is stored on the
-  invoice (`ref` / `invoice_origin`) so a repeated webhook never records the same payment twice.
-- Questions before building:
-  1. Which gateway(s) WooCommerce and Fluent Forms use, and in which currency (→ which bank journal).
-  2. Which company/branch and which of the duplicate journals to use (online vs on-site).
-  3. Books: map WooCommerce products to Odoo products (by SKU = product `default_code`?) or one generic "books" line?
-  4. Registration: one Odoo product per level/fee, or a generic line? Should it also close a matching draft
-     `op.student.fees.details` line (upcoming fee) for that student?
-  5. Buyer not found in Odoo (e.g. a parent buying books): create a partner, or record against a generic customer?
-  6. Refunds in WooCommerce → credit note in Odoo, or handled by hand?
+## Phase 3 – payments (owner's decisions, 2026-12-02)
+- **Payments are taken on WordPress with Stripe** and every payment must be **recorded in Odoo**:
+  books → **WooCommerce**; registration fees → **Fluent Forms** payment forms; other items later.
+- **Everything is recorded as a draft** for the accountant to review and post.
+- **The payer is identified by the student code** (`op.student.name_seq`), typed at checkout.
+- **Books are recorded by their code** (WooCommerce SKU = Odoo product `default_code`; all 179 books have one).
+- **Branches**: each branch has a code in Odoo. The student's branch is `op.student.branch` → analytic account
+  (`BR01` DOK, `BR02` MAD, `BR03` NCR, `BRO4` ONL); the same codes exist once per company, so the invoice gets the
+  analytic account with the student's branch code inside the invoice's company. The code also appears inside the
+  student code (`FM-2005-NCR-001634`).
+- Odoo facts (read-only, 2026-12-02): 12 companies. The **Stripe journal (id 80) exists only in company
+  "مركز فجر مدينة نصر"** (EGP), together with sales journals "مبيعات الكتب" (id 9) and "مطالبات الطلاب" (id 1); the
+  registration journal "التسجيل" (id 45) is in another company (Maddi), so it cannot be used with the Stripe journal.
+  2 student codes are duplicated in Odoo (rejected as ambiguous). The Stripe journal has **no incoming payment
+  method** set: add *Manual* (Journal → Advanced Settings) or Odoo may refuse the draft payment.
+
+### Built (branch `claude/wonderful-cori-hp41o1`, not deployed, not yet tried against a real Odoo)
+- `POST /payments/webhook` (`app.py`) + `payments_service.py`: draft `account.move` (`out_invoice`, `student_id`,
+  branch analytic, lines by product code, Stripe reference and checks in the note) + draft `account.payment` in the
+  Stripe journal linked through `invoice_ids`. Idempotent by `invoice_origin` (`WC-<order>` / `FF-<entry>`).
+  Journal IDs from `PAYMENT_STRIPE_JOURNAL_ID` (80), `PAYMENT_BOOKS_JOURNAL_ID` (9),
+  `PAYMENT_REGISTRATION_JOURNAL_ID` (1); the code refuses journals from different companies.
+- `wordpress/payments-snippet.php`: WooCommerce student-code field (classic checkout), sends Stripe orders after
+  `woocommerce_payment_complete`, order notes, 5 retries.
+- Tests: `tests/test_payments.py` (fake Odoo).
+
+### Still to decide / do
+1. Try it once on the staging database (creates one draft invoice + payment) before production — needs the owner's OK.
+2. Which company should online payments of students from other branches go to? Now: always the Stripe company,
+   with the student's branch as analytic account. If each branch is its own company, each needs its own Stripe journal.
+3. Currency: the Stripe journal has no own currency (company EGP). Payments in USD would be recorded in USD on it.
+4. Fluent Forms (registration): which forms, which fields hold the student code and the fee items, and whether a
+   payment should close the matching draft `op.student.fees.details` line.
+5. Refunds in WooCommerce/Stripe: credit note in Odoo or by hand (now: by hand).
+6. WooCommerce checkout type (classic vs block) on the live site.
 
 ## Known facts
 - Odoo: https://sys.fajr.com, **version 13.0** (OpenEduCat, `op.student`). The database name `Fajr` noted earlier does
@@ -136,7 +148,7 @@ the rest is still shown. Up to 50 records per section.
 1. Moodle admin: add `core_enrol_get_users_courses` (and `core_webservice_get_site_info`; later `gradereport_overview_get_course_grades`
    if online grades should come from Moodle) to the token's external service.
 2. Deploy: set `PORTAL_SECRET` on Render and `FAJR_PORTAL_SECRET` in `wp-config.php`; add the shortcode page.
-3. Phase 3: answer the payment questions above, then build the WooCommerce / Fluent Forms → Odoo webhook.
+3. Phase 3: see "Still to decide / do" above (staging test first, then Fluent Forms).
 
 ## Still open
 - Service list, which have fees, Helpdesk/Approvals module or not (phase 2).

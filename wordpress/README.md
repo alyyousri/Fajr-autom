@@ -63,3 +63,17 @@ The student is matched by the WordPress account's email, so a student who regist
 "We could not find a student record". Labels are in `fajr_portal_text()`: edit or translate them there.
 The page is marked `DONOTCACHEPAGE` so caching plugins do not store one student's data.
 Logs: `[Fajr Portal] ...` lines, e.g. `FORBIDDEN (403)` when the two secrets differ or the server clock is wrong.
+
+## Payments snippet
+
+`payments-snippet.php` is a **separate** WPCode PHP snippet for WooCommerce (books paid with Stripe):
+
+1. WPCode → Add New → PHP Snippet, paste `payments-snippet.php` without the first `<?php` line, activate.
+   It uses `FAJR_WEBHOOK_SECRET` (already defined for the registration snippet, ideally in `wp-config.php`).
+2. The checkout page must be the classic checkout (`[woocommerce_checkout]`): the snippet adds a required
+   **Student code** field there. (The block checkout does not show classic fields.)
+3. Each book's **SKU** in WooCommerce must equal its code (*Internal Reference*) in Odoo.
+
+After a Stripe payment the order gets a note: *Recorded in Odoo as a draft (invoice …, payment …)*, or
+*NOT recorded in Odoo (reason): record this payment by hand*. If the service does not answer, it retries every
+15 minutes, 5 times. Only payment methods whose ID starts with `stripe` are sent.

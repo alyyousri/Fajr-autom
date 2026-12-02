@@ -24,6 +24,7 @@ from odoo_service import (
     create_odoo_student, find_students_for_portal, get_student_enrollments, get_student_invoices,
     get_student_results, get_student_upcoming_fees, normalize_gender,
 )
+from payments_service import PaymentInputError, PaymentRecordError, parse_payment, record_payment
 from portal_tokens import verify_portal_token
 from reset_tokens import create_token, verify_token
 
@@ -933,6 +934,41 @@ def portal_me():
         "moodle_courses": courses,
         "unavailable": unavailable,
     })
+
+
+# =====================================================================
+# مدفوعات ووردبريس -> Odoo (مسودات للمحاسب)
+# =====================================================================
+@app.route("/payments/webhook", methods=["POST"])
+def payments_webhook():
+    """
+    ووردبريس (WooCommerce / Fluent Forms) بيبعت هنا بعد نجاح الدفع بـ Stripe، بنفس X-Webhook-Token بتاع /webhook.
+    بيتعمل في Odoo فاتورة + دفعة **مسودة** على الطالب بكود الطالب. نفس الطلب لو اتبعت تاني مابيتكررش.
+      200 recorded / already_recorded   400 بيانات غلط   422 مش هينفع يتسجل تلقائي (يتسجل يدويًا)   502 Odoo مش متاح (أعد لاحقًا)
+    """
+    if not WEBHOOK_SECRET:
+        logger.error("WEBHOOK_SECRET is not configured - rejecting payment")
+        return jsonify({"status": "error", "message": "server_not_configured"}), 503
+    if not _is_authorized():
+        logger.warning("Payments: rejected a request with a missing or invalid webhook token")
+        return jsonify({"status": "forbidden"}), 403
+    try:
+        payment = parse_payment(request.get_json(silent=True))
+    except PaymentInputError as exc:
+        logger.warning("Payments: invalid payload (%s)", exc)
+        return jsonify({"status": "error", "message": str(exc)}), 400
+    try:
+        result = record_payment(payment)
+    except PaymentRecordError as exc:
+        logger.error("Payments: %s NOT recorded in Odoo (%s): record it by hand", payment["origin"], exc)
+        return jsonify({"status": "rejected", "message": str(exc)}), 422
+    except Exception as exc:  # Odoo واقع أو بطيء: ووردبريس يعيد المحاولة
+        logger.error("Payments: Odoo failed for %s (%s)", payment["origin"], type(exc).__name__)
+        return jsonify({"status": "error", "message": "odoo_unavailable"}), 502
+    status = "already_recorded" if result["already_recorded"] else "recorded"
+    logger.info("Payments: %s %s (invoice %s, payment %s)%s", payment["origin"], status, result["invoice_id"],
+                result["payment_id"], f" warnings: {result['warnings']}" if result["warnings"] else "")
+    return jsonify({"status": status, **result}), 200
 
 
 if __name__ == '__main__':

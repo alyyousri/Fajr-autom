@@ -109,6 +109,27 @@ A logged-in WordPress user sees their own data through the shortcode `[fajr_stud
   from a link emailed to that address). A registration form that lets users choose a password without confirming the
   email would let anyone see another student's data.
 
+### Payments from WordPress → Odoo (phase 3, built, not live yet)
+
+Students pay on WordPress with Stripe (WooCommerce for books, Fluent Forms for registration). After a successful
+payment WordPress posts the order to `POST /payments/webhook` (header `X-Webhook-Token` = `WEBHOOK_SECRET`) and the
+service (`payments_service.py`) creates in Odoo, **as drafts for the accountant**: a customer invoice (`account.move`,
+`out_invoice`) and an `account.payment` in the Stripe journal linked to it. Nothing is posted automatically.
+
+- The student is found by the **student code** typed at checkout (exact match; unknown or duplicated code → `422`).
+- Books are matched by code (WooCommerce SKU = Odoo product *Internal Reference*); an unknown code becomes a line
+  without product and is flagged in the invoice note. Shipping, fees and discounts are sent as lines.
+- Company: the Stripe journal's company; the sales journal must be in the same company (`PAYMENT_*_JOURNAL_ID`).
+  The branch analytic account is the student's branch (`op.student.branch`) with the same code in that company.
+- The WordPress order number is stored in `invoice_origin` (`WC-1234`, `FF-77`), so sending the same order again
+  creates nothing new (and completes a missing payment).
+- Answers: `200 recorded/already_recorded`, `400` bad data, `422` cannot be recorded automatically (record by hand),
+  `502` Odoo unavailable (WordPress retries every 15 min, 5 times).
+- WordPress side: [`wordpress/payments-snippet.php`](wordpress/README.md#payments-snippet) (WooCommerce). Fluent Forms
+  is not wired yet.
+- In Odoo the accountant reviews the draft invoice, **posts the invoice first, then the payment** (posting the payment
+  reconciles it with the invoice). The Stripe journal needs the *Manual* incoming payment method.
+
 ### If Odoo is down or slow
 
 Each Odoo call waits at most `ODOO_TIMEOUT` seconds (default 10). If Odoo does not answer (timeout, network error,
