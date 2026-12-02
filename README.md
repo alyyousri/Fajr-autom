@@ -121,7 +121,9 @@ payment WordPress posts the order to `POST /payments/webhook` (header `X-Webhook
 service (`payments_service.py`) creates in Odoo, **as drafts for the accountant**: a customer invoice (`account.move`,
 `out_invoice`) and an `account.payment` in the Stripe journal linked to it. Nothing is posted automatically.
 
-- The student is found by the **student code** typed at checkout (exact match; unknown or duplicated code → `422`).
+- The student is found by the **student code** typed at checkout: exact match first, otherwise the same code
+  ignoring spaces and letter case (searched by its final serial digits); a different serial or prefix never matches.
+  Unknown or duplicated code → `422`.
 - Books are matched by code (WooCommerce SKU = Odoo product *Internal Reference*); an unknown code becomes a line
   without product and is flagged in the invoice note. Shipping, fees and discounts are sent as lines.
 - Company: the Stripe journal's company; the sales journal must be in the same company (`PAYMENT_*_JOURNAL_ID`).

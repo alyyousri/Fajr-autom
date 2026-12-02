@@ -161,6 +161,11 @@ the rest is still shown. Up to 50 records per section.
 - Staging's company currency is EUR (production: EGP), so staging converted the amounts; production will not.
 - The payment method *Manual* is accepted on the Stripe journal although its incoming methods list is empty.
 
+### First live payment (2026-12-02)
+- Fluent Forms entry 10704 (form 4) reached `/payments/webhook` at 18:04 UTC → the Fluent Forms Pro paid event works.
+  Rejected `422 student_not_found`: the code in the entry did not match Odoo exactly (the owner's test account code
+  does). → Codes typed by hand are now also matched ignoring spaces and letter case (checked read-only on production).
+
 ### Still to decide / do
 1. Deploy (merge to `main`) and install `wordpress/payments-snippet.php`; first real orders: check the drafts.
 2. Company: all Stripe payments are recorded in the Stripe journal's company ("مركز فجر مدينة نصر"), with the
