@@ -358,6 +358,11 @@ class FlowTests(WebhookTestCase):
 
 
 # ---------------------------------------------------------------- كلمة المرور
+    def test_response_carries_the_student_code_for_wordpress(self):
+        body = self.send().get_json()
+        self.assertEqual(body["odoo"]["student_code"], "FM-2005-NCR-001634")
+        self.assertFalse(body["odoo"]["already_existed"])
+
 class PasswordTests(WebhookTestCase):
     def test_generated_passwords_meet_policy_and_are_unique(self):
         seen = set()

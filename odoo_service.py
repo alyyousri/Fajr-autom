@@ -347,25 +347,34 @@ def _money(value):
     return round(float(value), 2) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
 
-def find_students_for_portal(email):
+def find_students_for_portal(email, code=None):
     """
-    كل سجلات op.student اللي إيميلها يطابق تمامًا (بدون حساسية للحالة).
-    بيرجع لستة (عادة عنصر واحد). أكتر من عنصر = نفس الإيميل على أكتر من طالب، والبوابة مابتخمنش.
-    بيرمي استثناء لو Odoo مش متاح أو مش مضبوط.
+    سجلات op.student للبوابة. بالكود (code) لو متبعت: مطابقة تامة لكود الطالب. وإلا بالإيميل: مطابقة تامة
+    بدون حساسية للحالة. بيرجع لستة (عادة عنصر واحد). أكتر من عنصر = نفس الإيميل/الكود على أكتر من طالب،
+    والبوابة مابتخمنش. بيرمي استثناء لو Odoo مش متاح أو مش مضبوط.
     """
     email = str(email or "").strip().lower()
-    if not email:
+    code = str(code or "").strip()
+    if code:
+        domain = [[STUDENT_CODE_FIELD, "=", code]]
+    elif email:
+        domain = [["email", "=ilike", _ilike_exact(email)]]
+    else:
         return []
     uid, models = _get_connection()
     rows = models.execute_kw(
         ODOO_DB, uid, ODOO_PASSWORD,
         "op.student", "search_read",
-        [[["email", "=ilike", _ilike_exact(email)]]],
+        [domain],
         {"fields": ["id", "name", "email", "category_id", "partner_id", STUDENT_CODE_FIELD], "limit": 5},
     )
     students = []
     for row in rows:
-        if str(row.get("email") or "").strip().lower() != email:
+        row_email = str(row.get("email") or "").strip().lower()
+        if code:
+            if (row.get(STUDENT_CODE_FIELD) or "") != code:
+                continue
+        elif row_email != email:
             continue
         category = row.get("category_id")
         partner = row.get("partner_id")
@@ -375,6 +384,7 @@ def find_students_for_portal(email):
             "name": row.get("name") or "",
             "code": row.get(STUDENT_CODE_FIELD) or "",
             "category": _m2o_name(category),
+            "email": row_email,
         })
     return students
 

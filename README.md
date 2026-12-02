@@ -104,6 +104,12 @@ A logged-in WordPress user sees their own data through the shortcode `[fajr_stud
 - `tools/inspect_systems.py` is a read-only check of both systems (model/field names, counts, payment provider states,
   allowed Moodle functions; no student data). Run it with the service's environment variables:
   `python -I tools/inspect_systems.py`.
+- **Student code**: Odoo identifies students by code. On the first portal visit the student is found by email and
+  WordPress saves the code on the account (`fajr_student_code` user meta, set only from the service's answer); after
+  that the token carries the code and the student is looked up by code. New students registering through the
+  admission form get a WordPress account automatically (`wordpress/wpcode-snippet.php`) with the code saved when Odoo
+  created them; existing students register on WordPress themselves. The `/webhook` response now includes
+  `odoo.student_code`.
 - **WordPress must prove the email belongs to the user**: the default WordPress registration does (the password is set
   from a link emailed to that address). A registration form that lets users choose a password without confirming the
   email would let anyone see another student's data.

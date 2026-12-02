@@ -4,6 +4,7 @@
 التشغيل من مجلد المشروع:
     python -m unittest discover -s tests -v
 """
+import json
 import os
 import shutil
 import subprocess
@@ -57,6 +58,15 @@ class PortalTokenTests(unittest.TestCase):
         for garbage in ("", "abc", "a.b.c", None, "....", f"{body}."):
             self.assertIsNone(P.verify_portal_token(SECRET, garbage))
 
+    def test_student_code_travels_in_the_signed_token(self):
+        claims = P.verify_portal_token(SECRET, P.create_portal_token(SECRET, EMAIL, 5, code=" FM-1 "))
+        self.assertEqual(claims["c"], "FM-1")
+        self.assertNotIn("c", P.verify_portal_token(SECRET, P.create_portal_token(SECRET, EMAIL, 5)))
+        # كود بنوع غلط أو طويل جدًا = التوكن كله مرفوض حتى لو التوقيع سليم
+        for bad in (5, "", " ", "x" * 81):
+            body = P._b64(json.dumps({"e": EMAIL, "u": 5, "x": int(time.time()) + 60, "n": "t", "c": bad}).encode())
+            self.assertIsNone(P.verify_portal_token(SECRET, f"{body}.{P._sign(SECRET, body)}"), bad)
+
     def test_long_lived_tokens_are_rejected_even_when_signed(self):
         self.assertIsNone(P.verify_portal_token(SECRET, P.create_portal_token(SECRET, EMAIL, 5, ttl_seconds=3600)))
         self.assertIsNotNone(P.verify_portal_token(SECRET, P.create_portal_token(SECRET, EMAIL, 5, ttl_seconds=300)))
@@ -71,18 +81,20 @@ class PortalTokenTests(unittest.TestCase):
         script = (
             "<?php function add_shortcode($a, $b) {}\n"
             f"require {snippet!r};\n"
-            "echo fajr_portal_token($argv[1], $argv[2], 12, 120);\n"
+            "echo fajr_portal_token($argv[1], $argv[2], 12, 120), \"\\n\", fajr_portal_token($argv[1], $argv[2], 12, 120, null, 'FM-2005-NCR-001634');\n"
         )
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "sign.php")
             with open(path, "w", encoding="utf-8") as handle:
                 handle.write(script)
-            token = subprocess.run(
+            token, coded = subprocess.run(
                 ["php", path, SECRET, " Student@Example.com"], capture_output=True, text=True, check=True,
-            ).stdout.strip()
+            ).stdout.split()
         claims = P.verify_portal_token(SECRET, token)
         self.assertIsNotNone(claims, token)
         self.assertEqual((claims["e"], claims["u"]), (EMAIL, 12))
+        self.assertNotIn("c", claims)
+        self.assertEqual(P.verify_portal_token(SECRET, coded)["c"], "FM-2005-NCR-001634")
 
 
 class PortalEndpointTests(WebhookTestCase):
@@ -133,6 +145,22 @@ class PortalEndpointTests(WebhookTestCase):
         self.assertEqual(data["unavailable"], [])
         self.find_students.assert_called_once_with(EMAIL)
         self.assertEqual(self.moodle.call("core_enrol_get_users_courses")["userid"], 41)
+
+    def test_saved_student_code_is_used_before_the_email(self):
+        self.find_students.side_effect = lambda email, code=None: [dict(STUDENT, email="odoo@example.com")] if code else []
+        self.moodle.users = [dict(MOODLE_USER, email="odoo@example.com")]
+        data = self.get(token=P.create_portal_token(SECRET, EMAIL, 3, code="FM-2005-NCR-001634")).get_json()
+        self.assertEqual(data["status"], "ok")
+        self.find_students.assert_called_once_with(EMAIL, code="FM-2005-NCR-001634")
+        # Moodle بإيميل الطالب في Odoo (اللي اتعمل بيه حساب Moodle)، مش إيميل ووردبريس
+        self.assertEqual(self.moodle.call("core_user_get_users")["criteria[0][value]"], "odoo@example.com")
+        self.assertEqual(len(data["moodle_courses"]), 2)
+
+    def test_unknown_saved_code_falls_back_to_the_email(self):
+        self.find_students.side_effect = lambda email, code=None: [] if code else [dict(STUDENT)]
+        data = self.get(token=P.create_portal_token(SECRET, EMAIL, 3, code="OLD-CODE")).get_json()
+        self.assertEqual(data["student"]["code"], "FM-2005-NCR-001634")
+        self.assertEqual(self.find_students.call_args_list, [mock.call(EMAIL, code="OLD-CODE"), mock.call(EMAIL)])
 
     def test_the_student_comes_only_from_the_signed_token(self):
         response = self.client.get(
@@ -263,7 +291,8 @@ class OdooPortalLookupTests(unittest.TestCase):
             {"id": 9, "name": "Other", "email": "saraxali@example.com", "category_id": False, O.STUDENT_CODE_FIELD: False},
         ]
         result = O.find_students_for_portal(" sara_ali@example.com ")
-        self.assertEqual(result, [{"odoo_id": 7, "partner_id": None, "name": "Sara", "code": "FM-1", "category": "Online Group"}])
+        self.assertEqual(result, [{"odoo_id": 7, "partner_id": None, "name": "Sara", "code": "FM-1", "category": "Online Group",
+                                   "email": "sara_ali@example.com"}])
         domain = self.models.execute_kw.call_args[0][5][0]
         self.assertEqual(domain, [["email", "=ilike", "sara\\_ali@example.com"]])
 
@@ -317,6 +346,15 @@ class OdooPortalLookupTests(unittest.TestCase):
         self.assertEqual(args[3:5], ("op.student.grade", "search_read"))
         self.assertEqual(args[5][0], [["student_id", "=", 7],
                                       "|", ["result_id", "=", False], ["result_id.state", "=", "confirmed"]])
+
+    def test_lookup_by_student_code_is_exact(self):
+        self.models.execute_kw.return_value = [
+            {"id": 7, "name": "Sara", "email": False, "category_id": False, "partner_id": [70, "Sara"],
+             O.STUDENT_CODE_FIELD: "FM-1"},
+        ]
+        result = O.find_students_for_portal("other@example.com", code=" FM-1 ")
+        self.assertEqual([r["odoo_id"] for r in result], [7])
+        self.assertEqual(self.models.execute_kw.call_args[0][5][0], [[O.STUDENT_CODE_FIELD, "=", "FM-1"]])
 
     def test_empty_email_does_not_query(self):
         self.assertEqual(O.find_students_for_portal("  "), [])

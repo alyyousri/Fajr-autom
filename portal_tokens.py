@@ -1,11 +1,12 @@
 """
 portal_tokens.py
 توكن قصير العمر بيوقّعه ووردبريس (على السيرفر) للطالب اللي عامل تسجيل دخول، وبيبعته للخدمة دي
-في الهيدر X-Portal-Token. الخدمة بتعرف الطالب من الإيميل اللي جوه التوكن الموقّع بس،
-ومابتقبلش أبدًا رقم طالب أو إيميل جاي من المتصفح.
+في الهيدر X-Portal-Token. الخدمة بتعرف الطالب من كود الطالب أو الإيميل اللي جوه التوكن الموقّع بس،
+ومابتقبلش أبدًا كود طالب أو إيميل جاي من المتصفح.
 
 الشكل: base64url(json) + "." + base64url(HMAC-SHA256)
-  json = {"e": email, "u": رقم مستخدم ووردبريس, "x": وقت الانتهاء (unix), "n": رقم عشوائي}
+  json = {"e": email, "u": رقم مستخدم ووردبريس, "x": وقت الانتهاء (unix), "n": رقم عشوائي,
+          "c": كود الطالب المحفوظ على حساب ووردبريس (اختياري، بيتحفظ من رد الخدمة نفسها بس)}
   مفتاح التوقيع = HMAC-SHA256(key=PORTAL_SECRET, msg="fajr-portal-v1")
 نفس الخوارزمية مكتوبة بـ PHP في wordpress/portal-snippet.php.
 """
@@ -28,7 +29,7 @@ def _sign(secret, body):
     return _b64(hmac.new(_key(secret), body.encode("ascii"), hashlib.sha256).digest())
 
 
-def create_portal_token(secret, email, wp_user_id, ttl_seconds=120, now=None, nonce="test"):
+def create_portal_token(secret, email, wp_user_id, ttl_seconds=120, now=None, nonce="test", code=None):
     """للاختبارات وللتشخيص فقط: التوكن الحقيقي بيتعمل في ووردبريس"""
     payload = {
         "e": str(email).strip().lower(),
@@ -36,12 +37,14 @@ def create_portal_token(secret, email, wp_user_id, ttl_seconds=120, now=None, no
         "x": int((time.time() if now is None else now) + ttl_seconds),
         "n": nonce,
     }
+    if code:
+        payload["c"] = str(code).strip()
     body = _b64(json.dumps(payload, separators=(",", ":")).encode("utf-8"))
     return f"{body}.{_sign(secret, body)}"
 
 
 def verify_portal_token(secret, token, now=None):
-    """يرجع {'e', 'u', 'x', 'n'} لو التوقيع سليم والتوكن ساري ومش طويل العمر، وإلا None"""
+    """يرجع {'e', 'u', 'x', 'n'} (و 'c' لو موجود) لو التوقيع سليم والتوكن ساري ومش طويل العمر، وإلا None"""
     if not secret:
         return None
     try:
@@ -53,10 +56,14 @@ def verify_portal_token(secret, token, now=None):
                 and isinstance(payload.get("u"), int) and isinstance(payload.get("x"), int)
                 and isinstance(payload.get("n"), str)):
             return None
+        if "c" in payload and not (isinstance(payload["c"], str) and 0 < len(payload["c"].strip()) <= 80):
+            return None
         current = time.time() if now is None else now
         if payload["x"] < current or payload["x"] > current + MAX_TTL_SECONDS:
             return None
         payload["e"] = payload["e"].strip().lower()
+        if "c" in payload:
+            payload["c"] = payload["c"].strip()
         return payload
     except Exception:  # أي شكل غلط = مرفوض
         return None

@@ -24,6 +24,17 @@ if (!defined('FAJR_PORTAL_TOKEN_TTL')) {
     define('FAJR_PORTAL_TOKEN_TTL', 120);
 }
 
+// كود الطالب المحفوظ على حساب ووردبريس. بيتحفظ من رد الخدمة بس (أول دخول للبوابة، أو عند التسجيل في الفورم)،
+// والطالب مايقدرش يغيّره. من بعدها البوابة والمدفوعات بتعرف الطالب بالكود ده.
+if (!defined('FAJR_STUDENT_CODE_META')) {
+    define('FAJR_STUDENT_CODE_META', 'fajr_student_code');
+}
+if (!function_exists('fajr_student_code_of')) {
+    function fajr_student_code_of($user_id) {
+        return $user_id ? trim((string) get_user_meta((int) $user_id, FAJR_STUDENT_CODE_META, true)) : '';
+    }
+}
+
 add_shortcode('fajr_student_portal', 'fajr_portal_shortcode');
 
 function fajr_portal_log($message) {
@@ -89,13 +100,16 @@ function fajr_portal_b64($raw) {
  * نفس خوارزمية portal_tokens.py:
  *   body = base64url(json)   signature = base64url(HMAC-SHA256(body, HMAC-SHA256("fajr-portal-v1", secret)))
  */
-function fajr_portal_token($secret, $email, $user_id, $ttl, $now = null) {
+function fajr_portal_token($secret, $email, $user_id, $ttl, $now = null, $code = '') {
     $payload = array(
         'e' => strtolower(trim((string) $email)),
         'u' => (int) $user_id,
         'x' => (int) (($now === null ? time() : $now) + $ttl),
         'n' => fajr_portal_b64(random_bytes(9)),
     );
+    if (trim((string) $code) !== '') {
+        $payload['c'] = trim((string) $code);
+    }
     $body = fajr_portal_b64(json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
     $key = hash_hmac('sha256', 'fajr-portal-v1', $secret, true);
     return $body . '.' . fajr_portal_b64(hash_hmac('sha256', $body, $key, true));
@@ -108,7 +122,8 @@ function fajr_portal_fetch(WP_User $user) {
         fajr_portal_log('FAJR_PORTAL_SECRET is empty or not 32+ English letters/digits - portal disabled');
         return array('status' => 'error');
     }
-    $token = fajr_portal_token($secret, $user->user_email, $user->ID, FAJR_PORTAL_TOKEN_TTL);
+    $saved_code = fajr_student_code_of($user->ID);
+    $token = fajr_portal_token($secret, $user->user_email, $user->ID, FAJR_PORTAL_TOKEN_TTL, null, $saved_code);
     $response = wp_remote_get(FAJR_PORTAL_API_URL, array(
         'timeout' => 15,
         'headers' => array('X-Portal-Token' => $token, 'Accept' => 'application/json'),
@@ -122,6 +137,13 @@ function fajr_portal_fetch(WP_User $user) {
     if (!is_array($data) || !isset($data['status'])) {
         fajr_portal_log('Unexpected response (HTTP ' . $code . ')');
         return array('status' => 'error');
+    }
+    // أول دخول: الخدمة لقت الطالب بالإيميل، فنحفظ كوده على الحساب (ولو الكود اتغير في Odoo بنحدّثه)
+    if ($data['status'] === 'ok' && !empty($data['student']['code']) && is_string($data['student']['code'])) {
+        $found = sanitize_text_field($data['student']['code']);
+        if ($found !== $saved_code) {
+            update_user_meta($user->ID, FAJR_STUDENT_CODE_META, $found);
+        }
     }
     if ($code === 403) {
         fajr_portal_log('FORBIDDEN (403): FAJR_PORTAL_SECRET differs from PORTAL_SECRET on the server, or the server clock is off');

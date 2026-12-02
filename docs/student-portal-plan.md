@@ -17,16 +17,30 @@ recorded in Odoo against their student number.
 
 ### How WordPress and the service talk (built)
 - Shortcode `[fajr_student_portal]` (`wordpress/portal-snippet.php`) runs on the WordPress server for the logged-in user.
-- It signs a token: `base64url(json{e: email, u: wp user id, x: expiry, n: nonce})` + HMAC-SHA256 with a key derived
+- It signs a token: `base64url(json{e: email, u: wp user id, x: expiry, n: nonce, c: saved student code (optional)})`
+  + HMAC-SHA256 with a key derived
   from `PORTAL_SECRET` (`portal_tokens.py`, same algorithm in PHP; a test checks they match). Valid 120 s; the server
   rejects any token whose expiry is more than 300 s ahead.
-- `GET /portal/me` with `X-Portal-Token`: the email comes only from the verified token.
+- `GET /portal/me` with `X-Portal-Token`: the student code / email come only from the verified token. With a code the
+  service looks the student up by code (falls back to the email if that code no longer exists); Moodle is looked up
+  with the Odoo student's email.
 - The browser never calls the service, so no CORS and no token in the page.
 - Phase 2 (writes) must add a single-use nonce check (tokens are replayable for 2 minutes, acceptable for reads only).
 
 ## Decisions (answers from the owner)
-1. **Accounts**: students create their WordPress account themselves; they are linked to Odoo/Moodle by **email**.
-   This relies on WordPress proving the email (default registration: password set from an emailed link).
+1. **Accounts and the student code** (updated 2026-12-02): Odoo identifies students by their **student code**, and
+   every transaction must be tied to it.
+   - **Existing students** register on WordPress themselves with their email (no bulk account creation). On their
+     first portal visit the service finds the student by email; if found (exactly one), WordPress saves the code on
+     the account (user meta `fajr_student_code`, written only from the service's answer, never from user input).
+     From then on the portal and the WooCommerce checkout use that code. Email not found → "not linked" message;
+     email on several students → nothing shown.
+   - **New students** (admission form; online now, an on-site copy of the form later): the registration snippet
+     creates the WordPress account with their email and sends WordPress's "set your password" link. If Odoo created
+     the student in that same request, the code is saved on the account at once; otherwise (on-site, Odoo down,
+     student already in Odoo) it is linked on the first portal visit.
+   - This relies on WordPress proving the email: accounts get their password only through the emailed link.
+     A registration form that lets someone pick a password without confirming the email must not be used.
 2. **Sources**:
    - Online students: finance from **Odoo**, study (courses, results) from **Moodle**.
    - On-site students: **Odoo only**.
@@ -111,7 +125,8 @@ the rest is still shown. Up to 50 records per section.
 - **Payments are taken on WordPress with Stripe** and every payment must be **recorded in Odoo**:
   books → **WooCommerce**; registration fees → **Fluent Forms** payment forms; other items later.
 - **Everything is recorded as a draft** for the accountant to review and post.
-- **The payer is identified by the student code** (`op.student.name_seq`), typed at checkout.
+- **The payer is identified by the student code** (`op.student.name_seq`): the code saved on the WordPress account,
+  or typed at checkout by someone who has none (e.g. a parent buying for a student).
 - **Books are recorded by their code** (WooCommerce SKU = Odoo product `default_code`; all 179 books have one).
 - **Branches**: each branch has a code in Odoo. The student's branch is `op.student.branch` → analytic account
   (`BR01` DOK, `BR02` MAD, `BR03` NCR, `BRO4` ONL); the same codes exist once per company, so the invoice gets the

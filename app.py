@@ -448,6 +448,8 @@ def _public_odoo(odoo_result):
         "success": bool(odoo_result.get("success")),
         "already_existed": bool(odoo_result.get("already_existed")),
         "odoo_student_id": odoo_result.get("odoo_student_id"),
+        # كود الطالب: ووردبريس بيحفظه على حساب الطالب الجديد (كل التعاملات بالكود)
+        "student_code": odoo_result.get("gr_no") or "",
     }
 
 
@@ -881,11 +883,18 @@ def portal_me():
         return _portal_json({"status": "forbidden"}, 403)
 
     email = claims["e"]
+    code = claims.get("c") or ""
     unavailable = []
 
+    # الطالب بيتحدد بكود الطالب المحفوظ على حساب ووردبريس (لو موجود)، وإلا بالإيميل (أول دخول).
+    # ووردبريس بيحفظ الكود اللي بيرجع هنا، فمن تاني زيارة كل حاجة بالكود.
     student = None
     try:
-        students = find_students_for_portal(email)
+        students = find_students_for_portal(email, code=code) if code else []
+        if code and not students:
+            logger.warning("Portal: the student code saved in WordPress was not found in Odoo; falling back to the email")
+        if not students:
+            students = find_students_for_portal(email)
     except Exception as exc:  # Odoo واقع أو مش مضبوط: بنعرض الباقي
         logger.error("Portal: Odoo lookup failed (%s)", type(exc).__name__)
         students = None
@@ -913,7 +922,9 @@ def portal_me():
     elif students is not None:
         odoo_sections = {"enrollments": [], "results": [], "invoices": [], "upcoming_fees": []}
 
-    courses, problem = _portal_courses(email)
+    # Moodle مافيهوش كود الطالب: بندور بإيميل الطالب في Odoo (اللي اتعمل بيه حساب Moodle)، وإلا بإيميل ووردبريس
+    moodle_email = (students[0].get("email") if students else "") or email
+    courses, problem = _portal_courses(moodle_email)
     if problem == "ambiguous":
         logger.warning("Portal: several Moodle accounts share the email %s", _mask_email(email))
         return _portal_json({"status": "ambiguous"}, 409)

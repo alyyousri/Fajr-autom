@@ -2,7 +2,8 @@
 /**
  * WPCode Snippet: تسجيل مدفوعات WooCommerce (Stripe) في Odoo
  *
- * - بيضيف خانة "كود الطالب" إلزامية في صفحة الدفع (Checkout الكلاسيكي).
+ * - بيضيف خانة "كود الطالب" إلزامية في صفحة الدفع (Checkout الكلاسيكي). الطالب اللي عامل دخول وكوده محفوظ على حسابه
+ *   (من البوابة أو من فورم التسجيل) مابيكتبوش: الكود المحفوظ هو اللي بيتسجل بيه دايمًا.
  * - بعد نجاح الدفع بـ Stripe بيبعت الطلب لخدمة Fajr-autom (/payments/webhook) من السيرفر،
  *   والخدمة بتعمل في Odoo فاتورة + دفعة **مسودة** على الطالب بالكود، والمحاسب بيراجعها ويرحّلها.
  * - كل كتاب بيتسجل بالـ SKU بتاعه في WooCommerce = كود المنتج (Internal Reference) في Odoo.
@@ -22,12 +23,26 @@ if (!defined('FAJR_PAYMENTS_MAX_TRIES')) {
     define('FAJR_PAYMENTS_MAX_TRIES', 5);
 }
 
+if (!defined('FAJR_STUDENT_CODE_META')) {
+    define('FAJR_STUDENT_CODE_META', 'fajr_student_code');
+}
+if (!function_exists('fajr_student_code_of')) {
+    function fajr_student_code_of($user_id) {
+        return $user_id ? trim((string) get_user_meta((int) $user_id, FAJR_STUDENT_CODE_META, true)) : '';
+    }
+}
+
 function fajr_pay_log($message) {
     error_log('[Fajr Payments] ' . $message);
 }
 
 // ===== خانة كود الطالب في صفحة الدفع =====
 add_action('woocommerce_after_order_notes', function ($checkout) {
+    $saved = fajr_student_code_of(get_current_user_id());
+    if ($saved !== '') {
+        echo '<p class="fajr-student-code"><strong>Student code / كود الطالب:</strong> ' . esc_html($saved) . '</p>';
+        return;
+    }
     woocommerce_form_field('fajr_student_code', array(
         'type'        => 'text',
         'required'    => true,
@@ -41,6 +56,9 @@ function fajr_pay_clean_code($raw) {
 }
 
 add_action('woocommerce_checkout_process', function () {
+    if (fajr_student_code_of(get_current_user_id()) !== '') {
+        return;
+    }
     $code = fajr_pay_clean_code(isset($_POST['fajr_student_code']) ? $_POST['fajr_student_code'] : '');
     if ($code === '' || mb_strlen($code) < 3 || mb_strlen($code) > 60) {
         wc_add_notice('Please enter your student code. / من فضلك اكتب كود الطالب.', 'error');
@@ -48,7 +66,10 @@ add_action('woocommerce_checkout_process', function () {
 });
 
 add_action('woocommerce_checkout_create_order', function ($order) {
-    if (isset($_POST['fajr_student_code'])) {
+    $saved = fajr_student_code_of(get_current_user_id());
+    if ($saved !== '') {
+        $order->update_meta_data('_fajr_student_code', $saved);
+    } elseif (isset($_POST['fajr_student_code'])) {
         $order->update_meta_data('_fajr_student_code', fajr_pay_clean_code($_POST['fajr_student_code']));
     }
 });
