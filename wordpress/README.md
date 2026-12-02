@@ -100,6 +100,11 @@ After a Stripe payment the order gets a note: *Recorded in Odoo as a draft (invo
   to the Media Library and add their links in `wp-config.php`:
   `define('FAJR_PORTAL_AVATAR_MALE', 'https://…/male.png');` and `define('FAJR_PORTAL_AVATAR_FEMALE', '…');`
 - Arabic labels: translate the texts in `fajr_portal_text()` and add `define('FAJR_PORTAL_DIR', 'rtl');`.
+- **My classes** (replaces the *Classes* page / wpDataTables Excel): the student's current and upcoming groups from
+  Odoo (`op.batch`: level, time slot, classroom, teacher, dates), with *Ongoing* / *Starts …*. Finished groups move
+  to *Study history*.
+- Grades: Odoo grades are mostly between 100 and 200 (not out of 100), so they are shown as plain numbers. Set the
+  maximum to show `155.5 / 200`: `define('FAJR_PORTAL_GRADE_MAX', 200);`.
 
 ## Student code in Fluent Forms
 

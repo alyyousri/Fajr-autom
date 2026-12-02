@@ -30,6 +30,10 @@ if (!defined('FAJR_PORTAL_AVATAR_MALE')) {
 if (!defined('FAJR_PORTAL_AVATAR_FEMALE')) {
     define('FAJR_PORTAL_AVATAR_FEMALE', '');
 }
+// الدرجة العظمى في Odoo (op.student.grade): لو اتحددت (مثلا 200) الدرجة بتظهر "155.5 / 200"، ولو 0 بتظهر الرقم بس
+if (!defined('FAJR_PORTAL_GRADE_MAX')) {
+    define('FAJR_PORTAL_GRADE_MAX', 0);
+}
 // اتجاه الصفحة: 'ltr' للنصوص الإنجليزية، و 'rtl' لو ترجمت النصوص في fajr_portal_text() للعربي
 if (!defined('FAJR_PORTAL_DIR')) {
     define('FAJR_PORTAL_DIR', 'ltr');
@@ -93,7 +97,7 @@ function fajr_portal_text($key) {
         'completed'    => 'Completed',
         'results'      => 'My results',
         'no_results'   => 'No results yet.',
-        'grade'        => 'Grade (%)',
+        'grade'        => 'Grade',
         'result'       => 'Result',
         'pass'         => 'Passed',
         'fail'         => 'Not passed',
@@ -109,6 +113,14 @@ function fajr_portal_text($key) {
         'no_upcoming'  => 'No upcoming fees.',
         'not_started'  => 'Not started',
         'help'         => 'Questions about your data? Contact us at info@fajr.com',
+        'classes'      => 'My classes',
+        'no_classes'   => 'You have no current classes.',
+        'room'         => 'Class',
+        'teacher'      => 'Teacher',
+        'ongoing'      => 'Ongoing',
+        'starts'       => 'Starts',
+        'ends'         => 'Ends',
+        'studies_all'  => 'Study history',
     );
     return isset($texts[$key]) ? $texts[$key] : $key;
 }
@@ -224,6 +236,9 @@ padding:9px 12px;border-bottom:0;background:var(--fjp-accent-soft)}
 .fjp-table td{padding:11px 12px;border-bottom:1px solid var(--fjp-line);vertical-align:top;background:none}
 .fjp-table tr:last-child td{border-bottom:0}
 .fjp-num{font-variant-numeric:tabular-nums;white-space:nowrap}
+.fjp-table td,.fjp-class strong,.fjp-class dd,.fjp-tile em,.fjp-courses span{unicode-bidi:plaintext}
+.fjp[dir=ltr] .fjp-table td,.fjp[dir=ltr] .fjp-class strong,.fjp[dir=ltr] .fjp-class dd,.fjp[dir=ltr] .fjp-tile em{text-align:left}
+.fjp[dir=rtl] .fjp-table td,.fjp[dir=rtl] .fjp-class strong,.fjp[dir=rtl] .fjp-class dd,.fjp[dir=rtl] .fjp-tile em{text-align:right}
 .fjp-badge{display:inline-block;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:600;white-space:nowrap}
 .fjp-ok{background:var(--fjp-ok-bg);color:var(--fjp-ok)} .fjp-bad{background:var(--fjp-bad-bg);color:var(--fjp-bad)}
 .fjp-warn{background:var(--fjp-warn-bg);color:var(--fjp-warn)} .fjp-info{background:var(--fjp-info-bg);color:var(--fjp-info)}
@@ -234,6 +249,14 @@ padding:9px 12px;border-bottom:0;background:var(--fjp-accent-soft)}
 .fjp-bar{height:8px;border-radius:999px;background:var(--fjp-line);overflow:hidden}
 .fjp-bar i{display:block;height:100%;background:var(--fjp-red);border-radius:999px}
 .fjp-total{margin:12px 0 0;text-align:end;font-size:14px}
+.fjp-classes{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+.fjp-class{border:1px solid var(--fjp-line);border-inline-start:5px solid var(--fjp-red);border-radius:14px;padding:14px 16px;background:#fff}
+.fjp-class-top{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:10px}
+.fjp-class-top strong{font-size:17px;line-height:1.3}
+.fjp-time{display:flex;align-items:baseline;gap:6px;font-size:22px;font-weight:700;color:var(--fjp-accent);margin-bottom:8px}
+.fjp-time small{font-size:12px;font-weight:500;color:var(--fjp-muted)}
+.fjp-class dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:0;font-size:14px}
+.fjp-class dt{color:var(--fjp-muted);margin:0} .fjp-class dd{margin:0;font-weight:500}
 .fjp-notice{background:var(--fjp-warn-bg);color:var(--fjp-warn);border-radius:10px;padding:10px 14px;margin-bottom:16px;font-size:14px}
 .fjp-msg{background:var(--fjp-card);border:1px solid var(--fjp-line);border-radius:20px;padding:30px;text-align:center}
 .fjp-msg a{display:inline-block;margin-top:8px;background:var(--fjp-red);color:#fff;border-radius:8px;padding:8px 22px;
@@ -245,7 +268,8 @@ font-weight:700;text-decoration:none} .fjp-msg a:hover{background:#9c2131;color:
 .fjp-table thead{display:none}
 .fjp-table tr{display:block;border-bottom:1px solid var(--fjp-line);padding:8px 0}
 .fjp-table tr:last-child{border-bottom:0}
-.fjp-table td{display:flex;justify-content:space-between;gap:12px;border:0;padding:4px 0;text-align:end}
+.fjp-table td{display:flex;justify-content:space-between;gap:12px;border:0;padding:4px 0}
+.fjp[dir=ltr] .fjp-table td{text-align:right} .fjp[dir=rtl] .fjp-table td{text-align:left}
 .fjp-table td::before{content:attr(data-label);color:var(--fjp-muted);font-size:12px;text-align:start;flex:none}
 .fjp-tiles{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .fjp-tile{padding:12px 14px} .fjp-tile strong{font-size:20px}
@@ -361,7 +385,7 @@ function fajr_portal_dashboard($data) {
     }
     if ($results !== null && count($results) > 0) {
         $last = $results[0];
-        $grade = (isset($last['grade']) && is_numeric($last['grade'])) ? fajr_portal_percent($last['grade']) : '-';
+        $grade = (isset($last['grade']) && is_numeric($last['grade'])) ? fajr_portal_grade($last['grade']) : '-';
         $state = fajr_portal_val($last, 'result');
         $tiles[] = array($state === 'fail' ? 'is-bad' : ($state === 'pass' ? 'is-ok' : ''), fajr_portal_text('latest'), $grade,
             fajr_portal_val($last, 'course'));
@@ -386,6 +410,51 @@ function fajr_portal_dashboard($data) {
         $out .= '</div>';
     }
 
+    // ===== جدول الحصص: المجموعات الحالية والقادمة (بدل صفحة Classes) =====
+    if ($enrollments !== null) {
+        $today = function_exists('current_time') ? current_time('Y-m-d') : gmdate('Y-m-d');
+        $active = array();
+        foreach ($enrollments as $e) {
+            $end = fajr_portal_val($e, 'end_date');
+            if ($end === '' || $end >= $today) {
+                $active[] = $e;
+            }
+        }
+        usort($active, function ($a, $b) {
+            return strcmp(fajr_portal_val($a, 'start_date'), fajr_portal_val($b, 'start_date'));
+        });
+        $out .= '<section class="fjp-card" id="fjp-classes"><h3>' . esc_html(fajr_portal_text('classes'));
+        if ($active) {
+            $out .= ' <span class="fjp-count">' . count($active) . '</span></h3><div class="fjp-classes">';
+            foreach ($active as $e) {
+                $start = fajr_portal_val($e, 'start_date');
+                $badge = ($start !== '' && $start > $today)
+                    ? fajr_portal_badge(fajr_portal_text('starts') . ' ' . $start, 'info')
+                    : fajr_portal_badge(fajr_portal_text('ongoing'), 'ok');
+                $out .= '<article class="fjp-class"><div class="fjp-class-top"><strong>' . esc_html(fajr_portal_val($e, 'course'))
+                    . '</strong>' . $badge . '</div>';
+                if (fajr_portal_val($e, 'timing') !== '') {
+                    $out .= '<div class="fjp-time"><small>' . esc_html(fajr_portal_text('timing')) . '</small><span class="fjp-num">'
+                        . esc_html(fajr_portal_val($e, 'timing')) . '</span></div>';
+                }
+                $out .= '<dl>';
+                foreach (array('classroom' => 'room', 'teacher' => 'teacher') as $field => $label) {
+                    if (fajr_portal_val($e, $field) !== '') {
+                        $out .= '<dt>' . esc_html(fajr_portal_text($label)) . '</dt><dd>' . esc_html(fajr_portal_val($e, $field)) . '</dd>';
+                    }
+                }
+                $dates = trim($start . ' → ' . fajr_portal_val($e, 'end_date'), ' →');
+                if ($dates !== '') {
+                    $out .= '<dt>' . esc_html(fajr_portal_text('dates')) . '</dt><dd class="fjp-num">' . esc_html($dates) . '</dd>';
+                }
+                $out .= '</dl></article>';
+            }
+            $out .= '</div></section>';
+        } else {
+            $out .= '</h3><p class="fjp-empty">' . esc_html(fajr_portal_text('no_classes')) . '</p></section>';
+        }
+    }
+
     // ===== كورسات الأون لاين (Moodle) =====
     if ($courses !== null && count($courses) > 0) {
         $out .= '<section class="fjp-card" id="fjp-courses"><h3>' . esc_html(fajr_portal_text('courses'))
@@ -406,7 +475,7 @@ function fajr_portal_dashboard($data) {
         $out .= '</ul></section>';
     }
 
-    // ===== الدراسة =====
+    // ===== الدراسة (كل التاريخ) =====
     if ($enrollments !== null) {
         $rows = array();
         foreach ($enrollments as $e) {
@@ -416,9 +485,10 @@ function fajr_portal_dashboard($data) {
                 esc_html(fajr_portal_val($e, 'batch')),
                 '<span class="fjp-num">' . esc_html($dates) . '</span>',
                 esc_html(fajr_portal_val($e, 'timing')),
+                esc_html(fajr_portal_val($e, 'classroom')),
             );
         }
-        $out .= fajr_portal_card_table('studies', 'no_studies', array('course', 'batch', 'dates', 'timing'), $rows, 'fjp-studies');
+        $out .= fajr_portal_card_table('studies_all', 'no_studies', array('course', 'batch', 'dates', 'timing', 'room'), $rows, 'fjp-studies');
     }
 
     // ===== النتائج =====
@@ -434,7 +504,7 @@ function fajr_portal_dashboard($data) {
             $rows[] = array(
                 '<strong>' . esc_html(fajr_portal_val($r, 'course')) . '</strong>',
                 '<span class="fjp-num">' . esc_html(fajr_portal_val($r, 'date')) . '</span>',
-                '<span class="fjp-num">' . esc_html((isset($r['grade']) && is_numeric($r['grade'])) ? fajr_portal_percent($r['grade']) : '') . '</span>',
+                '<span class="fjp-num">' . esc_html((isset($r['grade']) && is_numeric($r['grade'])) ? fajr_portal_grade($r['grade']) : '') . '</span>',
                 $cell,
             );
         }
@@ -497,8 +567,9 @@ function fajr_portal_avatar($gender) {
     return $bg . '<circle cx="40" cy="31" r="13" fill="#a3a7b7"/><path d="M12 80c2-16 14-24 28-24s26 8 28 24z" fill="#a3a7b7"/></svg>';
 }
 
-function fajr_portal_percent($value) {
-    return rtrim(rtrim(number_format((float) $value, 2), '0'), '.') . '%';
+function fajr_portal_grade($value) {
+    $text = rtrim(rtrim(number_format((float) $value, 2), '0'), '.');
+    return FAJR_PORTAL_GRADE_MAX > 0 ? $text . ' / ' . (0 + FAJR_PORTAL_GRADE_MAX) : $text;
 }
 
 
