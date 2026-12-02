@@ -221,6 +221,55 @@ class WordPressAccountTests(unittest.TestCase):
         self.assertIn(">Student Portal</a>", out["meta"]["button"])
         self.assertIn(">بوابة الطالب</a>", out["meta"]["label"])
 
+    def payment_form(self, logged_in, saved_code="", portal_reply=None, form_id=4):
+        snippet = os.path.join(ROOT, "wordpress", "portal-snippet.php")
+        setup = (
+            "function wp_login_url($r) { return 'https://fajr.com/wp-login.php?redirect_to=' . $r; }\n"
+            "function home_url($p = '') { return 'https://fajr.com' . $p; }\n"
+            "function esc_url_raw($u) { return $u; } function wp_unslash($v) { return $v; }\n"
+            "class WP_User { public $ID = 7; public $user_email = 'sara@example.com'; }\n"
+            "function wp_get_current_user() { return new WP_User(); }\n"
+        )
+        if portal_reply is not None:
+            setup += ("define('FAJR_PORTAL_SECRET', 'portal-secret-0123456789abcdefghijklmnop');\n"
+                      f"$GLOBALS['remote'] = array('code' => 200, 'body' => {json.dumps(json.dumps(portal_reply))});\n")
+        setup += f"$GLOBALS['logged_in'] = {'true' if logged_in else 'false'};\n"
+        if saved_code:
+            setup += f"$GLOBALS['meta'][7]['fajr_student_code'] = {json.dumps(saved_code)};\n"
+        out = self.run_php(
+            setup + f"require {snippet!r};\n"
+            f"$form = (object) array('id' => {form_id});\n"
+            "$GLOBALS['meta']['errors'] = $fajr_ff_validate(array(), array('student_code' => 'X'), $form, array());\n"
+            "$GLOBALS['meta']['field'] = $fajr_ff_render(array('attributes' => array('name' => 'student_code', 'value' => '')), $form);\n"
+        )
+        return out["meta"]
+
+    def test_payment_form_refuses_visitors_before_paying(self):
+        meta = self.payment_form(logged_in=False)
+        self.assertIn("Please log in", meta["errors"]["student_code"]["fajr_login"])
+        self.assertEqual(meta["field"]["attributes"]["readonly"], "readonly")
+        self.assertEqual(meta["field"]["attributes"]["value"], "")
+
+    def test_payment_form_accepts_a_linked_student(self):
+        meta = self.payment_form(logged_in=True, saved_code="FM-1")
+        self.assertEqual(meta["errors"], [])
+        self.assertEqual(meta["field"]["attributes"]["value"], "FM-1")
+
+    def test_payment_form_links_the_account_on_the_spot(self):
+        meta = self.payment_form(logged_in=True, portal_reply={"status": "ok", "student": {"code": "FM-2"}})
+        self.assertEqual(meta["errors"], [])
+        self.assertEqual(meta["field"]["attributes"]["value"], "FM-2")
+        self.assertEqual(meta["7"]["fajr_student_code"], "FM-2")
+
+    def test_payment_form_refuses_an_account_that_is_not_a_student(self):
+        meta = self.payment_form(logged_in=True, portal_reply={"status": "not_linked"})
+        self.assertIn("not linked", meta["errors"]["student_code"]["fajr_login"])
+
+    def test_other_forms_do_not_require_login(self):
+        meta = self.payment_form(logged_in=False, form_id=5)
+        self.assertEqual(meta["errors"], [])
+        self.assertNotIn("readonly", meta["field"]["attributes"])
+
 
 if __name__ == "__main__":
     unittest.main()

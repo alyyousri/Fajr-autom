@@ -166,6 +166,9 @@ the rest is still shown. Up to 50 records per section.
   Rejected `422 student_not_found`: the code in the entry did not match Odoo exactly (the owner's test account code
   does). → Codes typed by hand are now also matched ignoring spaces and letter case (checked read-only on production).
 
+- Entry 10704's code was the serial only (`037526`, one student in Odoo). Owner's decision: **payments require a
+  logged-in, linked student account** (form 4), so the code always comes from the account, never typed.
+
 ### Still to decide / do
 1. Deploy (merge to `main`) and install `wordpress/payments-snippet.php`; first real orders: check the drafts.
 2. Company: all Stripe payments are recorded in the Stripe journal's company ("مركز فجر مدينة نصر"), with the

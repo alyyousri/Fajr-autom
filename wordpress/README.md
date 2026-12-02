@@ -128,6 +128,16 @@ After a Stripe payment the order gets a note: *Recorded in Odoo as a draft (invo
 - The portal page is found automatically (the published page containing `[fajr_student_portal]`); to force it:
   `define('FAJR_PORTAL_PAGE_URL', 'https://fajr.com/…/');`.
 
+## Payment forms require a linked student account
+
+For the forms in `FAJR_FF_LOGIN_REQUIRED_FORM_IDS` (default `'4'`, the fee payment form):
+- not logged in → the submission is refused **before** Stripe with "Please log in to your student account" and a
+  login link that returns to the form; the code field is locked and says *Log in first*;
+- logged in but the account has no saved code → the snippet links it on the spot by email (same as a first portal
+  visit); if no student is found, the submission is refused ("contact info@fajr.com");
+- linked → the saved code is filled in, read-only, and enforced.
+For a friendlier page, also tick Fluent Forms → the form → Settings → *Restrictions* → *Require user to be logged in*.
+
 ## Student code in Fluent Forms
 
 The portal snippet also adds, for any Fluent Forms form:

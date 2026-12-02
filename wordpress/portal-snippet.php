@@ -589,6 +589,53 @@ function fajr_ff_current_code() {
     return is_user_logged_in() ? fajr_student_code_of(get_current_user_id()) : '';
 }
 
+// فورمات الدفع: لازم الطالب يكون عامل دخول وحسابه مربوط بكود طالب (أرقام الفورمات بفاصلة)
+if (!defined('FAJR_FF_LOGIN_REQUIRED_FORM_IDS')) {
+    define('FAJR_FF_LOGIN_REQUIRED_FORM_IDS', '4');
+}
+
+function fajr_ff_login_required($form) {
+    $id = is_object($form) && isset($form->id) ? (int) $form->id : (int) $form;
+    return in_array($id, array_map('intval', explode(',', (string) FAJR_FF_LOGIN_REQUIRED_FORM_IDS)), true);
+}
+
+/**
+ * كود الطالب اللي عامل دخول، ولو حسابه لسه ماتربطش بنحاول نربطه دلوقتي بالإيميل (نفس اللي البوابة بتعمله في أول زيارة).
+ * مرة واحدة بس في الطلب الواحد.
+ */
+function fajr_ff_code_linking_now() {
+    static $tried = false;
+    $code = fajr_ff_current_code();
+    if ($code !== '' || $tried || !is_user_logged_in()) {
+        return $code;
+    }
+    $tried = true;
+    fajr_portal_fetch(wp_get_current_user()); // بيحفظ الكود على الحساب لو الطالب اتلقى
+    return fajr_ff_current_code();
+}
+
+function fajr_ff_login_message() {
+    $back = isset($_SERVER['HTTP_REFERER']) ? esc_url_raw(wp_unslash($_SERVER['HTTP_REFERER'])) : home_url('/');
+    if (!is_user_logged_in()) {
+        return 'Please log in to your student account before paying (Student Portal): ' . wp_login_url($back);
+    }
+    return 'Your account is not linked to a student record yet. Please contact us at info@fajr.com before paying.';
+}
+
+// قبل الدفع (Fluent Forms بيتحقق قبل ما يروح لـ Stripe): مفيش دخول أو حساب مش مربوط = مرفوض برسالة
+$fajr_ff_validate = function ($errors, $formData = array(), $form = null, $fields = array()) {
+    if (!fajr_ff_login_required($form)) {
+        return $errors;
+    }
+    if (fajr_ff_code_linking_now() === '') {
+        $errors = is_array($errors) ? $errors : array();
+        $errors[FAJR_STUDENT_CODE_FIELD] = array('fajr_login' => fajr_ff_login_message());
+    }
+    return $errors;
+};
+add_filter('fluentform/validation_errors', $fajr_ff_validate, 10, 4);
+add_filter('fluentform_validation_errors', $fajr_ff_validate, 10, 4);
+
 // يظهر في قائمة الـ SmartCodes في محرر الفورم
 $fajr_ff_smartcodes = function ($groups) {
     if (is_array($groups) && isset($groups[0]['shortcodes']) && is_array($groups[0]['shortcodes'])) {
@@ -610,10 +657,16 @@ $fajr_ff_render = function ($data, $form = null) {
     if (!is_array($data) || !isset($data['attributes']['name']) || $data['attributes']['name'] !== FAJR_STUDENT_CODE_FIELD) {
         return $data;
     }
-    $code = fajr_ff_current_code();
+    $code = fajr_ff_login_required($form) ? fajr_ff_code_linking_now() : fajr_ff_current_code();
     if ($code !== '') {
         $data['attributes']['value'] = $code;
         $data['attributes']['readonly'] = 'readonly';
+    } elseif (fajr_ff_login_required($form)) {
+        // فورم دفع: الخانة مقفولة وفيها التعليمات، والإرسال هيترفض برسالة واضحة
+        $data['attributes']['value'] = '';
+        $data['attributes']['readonly'] = 'readonly';
+        $data['attributes']['placeholder'] = is_user_logged_in()
+            ? 'Account not linked to a student - contact info@fajr.com' : 'Log in first (Student Portal)';
     } else {
         unset($data['attributes']['readonly']); // الزائر لازم يقدر يكتب
     }
