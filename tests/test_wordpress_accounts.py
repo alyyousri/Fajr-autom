@@ -139,6 +139,9 @@ class WordPressAccountTests(unittest.TestCase):
             "$GLOBALS['meta']['smartcode'] = $fajr_ff_value('', null);\n"
             "$GLOBALS['meta']['submitted'] = $fajr_ff_enforce(array('student_code' => 'SOMEONE-ELSE', 'name' => 'x'), 5, array());\n"
             "$GLOBALS['meta']['editor'] = $fajr_ff_smartcodes(array(array('shortcodes' => array())));\n"
+            "$GLOBALS['meta']['field'] = $fajr_ff_render(array('attributes' => array('name' => 'student_code', 'value' => '',"
+            " 'readonly' => 'readonly')), null);\n"
+            "$GLOBALS['meta']['other'] = $fajr_ff_render(array('attributes' => array('name' => 'email', 'value' => 'a')), null);\n"
         )
         return out["meta"]
 
@@ -147,12 +150,17 @@ class WordPressAccountTests(unittest.TestCase):
         self.assertEqual(meta["smartcode"], "FM-2005-NCR-001634")
         self.assertEqual(meta["submitted"], {"student_code": "FM-2005-NCR-001634", "name": "x"})
         self.assertIn("{fajr_student_code}", meta["editor"][0]["shortcodes"])
+        self.assertEqual(meta["field"]["attributes"], {"name": "student_code", "value": "FM-2005-NCR-001634",
+                                                       "readonly": "readonly"})
+        self.assertEqual(meta["other"]["attributes"], {"name": "email", "value": "a"})
 
     def test_fluent_forms_leave_the_typed_code_without_a_saved_one(self):
         for logged_in in (False, True):
             meta = self.fluent_forms(logged_in, "")
             self.assertEqual(meta["smartcode"], "")
             self.assertEqual(meta["submitted"]["student_code"], "SOMEONE-ELSE")
+            # فاضية وقابلة للكتابة حتى لو اتعلّمت Read only في المحرر بالغلط
+            self.assertEqual(meta["field"]["attributes"], {"name": "student_code", "value": ""})
 
     def test_dashboard_escapes_data_and_picks_the_avatar_by_gender(self):
         snippet = os.path.join(ROOT, "wordpress", "portal-snippet.php")

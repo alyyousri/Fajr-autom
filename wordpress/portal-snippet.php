@@ -505,9 +505,11 @@ function fajr_portal_percent($value) {
 // =====================================================================
 // كود الطالب في فورمات Fluent Forms
 // =====================================================================
-// 1) SmartCode {fajr_student_code}: حطه في Default Value لأي حقل نصي، فيتملى تلقائي بكود الطالب اللي عامل دخول.
-// 2) أي حقل اسمه (Name Attribute) = student_code: عند الإرسال بيتكتب فوقه الكود المحفوظ على الحساب،
-//    فالطالب اللي عامل دخول مايقدرش يبعت كود طالب تاني حتى لو غيّر الخانة. اللي مش عامل دخول بيكتبه بنفسه.
+// حقل نصي اسمه (Name Attribute) = student_code في أي فورم:
+// 1) عند العرض: الطالب اللي عامل دخول وكوده محفوظ بيلاقي الخانة مكتوب فيها كوده و Read only.
+//    الزائر (أو الحساب اللي لسه ماتربطش) بيلاقيها فاضية ويكتب كوده بنفسه. ماتعلّمش Read only في محرر الفورم.
+// 2) عند الإرسال: الكود المحفوظ بيتكتب فوق أي قيمة، فمحدش يقدر يبعت كود طالب تاني حتى لو عدّل الصفحة.
+// 3) SmartCode {fajr_student_code}: لو محتاج الكود في حقل تاني أو في نص الإيميلات.
 if (!defined('FAJR_STUDENT_CODE_FIELD')) {
     define('FAJR_STUDENT_CODE_FIELD', 'student_code');
 }
@@ -531,6 +533,23 @@ $fajr_ff_value = function ($value = '', $form = null) {
 };
 add_filter('fluentform/editor_shortcode_callback_fajr_student_code', $fajr_ff_value, 10, 2);
 add_filter('fluentform_editor_shortcode_callback_fajr_student_code', $fajr_ff_value, 10, 2);
+
+// عند العرض: نملى الخانة ونقفلها للطالب اللي كوده محفوظ
+$fajr_ff_render = function ($data, $form = null) {
+    if (!is_array($data) || !isset($data['attributes']['name']) || $data['attributes']['name'] !== FAJR_STUDENT_CODE_FIELD) {
+        return $data;
+    }
+    $code = fajr_ff_current_code();
+    if ($code !== '') {
+        $data['attributes']['value'] = $code;
+        $data['attributes']['readonly'] = 'readonly';
+    } else {
+        unset($data['attributes']['readonly']); // الزائر لازم يقدر يكتب
+    }
+    return $data;
+};
+add_filter('fluentform/rendering_field_data_input_text', $fajr_ff_render, 10, 2);
+add_filter('fluentform_rendering_field_data_input_text', $fajr_ff_render, 10, 2);
 
 // عند الإرسال: الكود المحفوظ هو اللي بيتسجل
 $fajr_ff_enforce = function ($formData, $formId = null, $inputConfigs = null) {
