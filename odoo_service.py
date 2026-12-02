@@ -408,7 +408,7 @@ def get_student_enrollments(student_id):
     if batch_ids:
         for batch in models.execute_kw(
             ODOO_DB, uid, ODOO_PASSWORD, "op.batch", "read", [batch_ids],
-            {"fields": ["name", "start_date", "end_date", "study_type", "timing_id"]},
+            {"fields": ["name", "start_date", "end_date", "study_type", "timing_id", "classroom_id", "faculty_id"]},
         ):
             batches[batch["id"]] = batch
     enrollments = []
@@ -422,6 +422,9 @@ def get_student_enrollments(student_id):
             "end_date": batch.get("end_date") or None,
             "study_type": batch.get("study_type") or None,
             "timing": _m2o_name(batch.get("timing_id")),
+            # جدول الحصص في البوابة (بدل صفحة Classes): الفصل والمدرس
+            "classroom": _m2o_name(batch.get("classroom_id")),
+            "teacher": _m2o_name(batch.get("faculty_id")),
         })
     return enrollments
 

@@ -316,12 +316,13 @@ class OdooPortalLookupTests(unittest.TestCase):
             [{"id": 1, "course_id": [5, "Arabic Level 1"], "batch_id": [9, "G-101"]},
              {"id": 2, "course_id": [6, "Quran"], "batch_id": False}],
             [{"id": 9, "name": "G-101", "start_date": "2026-10-01", "end_date": False, "study_type": "group",
-              "timing_id": [3, "9:00 - 11:00"]}],
+              "timing_id": [3, "9:00 - 11:00"], "classroom_id": [12, "Male 101"], "faculty_id": [4, "Ahmed"]}],
         ]
         self.assertEqual(O.get_student_enrollments(7), [
             {"course": "Arabic Level 1", "batch": "G-101", "start_date": "2026-10-01", "end_date": None,
-             "study_type": "group", "timing": "9:00 - 11:00"},
-            {"course": "Quran", "batch": "", "start_date": None, "end_date": None, "study_type": None, "timing": ""},
+             "study_type": "group", "timing": "9:00 - 11:00", "classroom": "Male 101", "teacher": "Ahmed"},
+            {"course": "Quran", "batch": "", "start_date": None, "end_date": None, "study_type": None, "timing": "",
+             "classroom": "", "teacher": ""},
         ])
 
     def test_upcoming_fees_are_the_draft_fee_lines(self):

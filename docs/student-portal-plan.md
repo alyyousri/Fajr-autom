@@ -75,7 +75,9 @@ recorded in Odoo against their student number.
   `op.student.result` (9 993 result sheets: `batch_id`, `course_id`, `state` draft/confirmed/review) groups the grades:
   87 995 grades are on confirmed sheets, 1 107 on sheets under review, 0 on drafts, ~1 565 have no sheet.
   → The portal shows grades whose sheet is confirmed or that have no sheet; grades under review stay hidden
-  (confirmed by the owner). `grade` is a **percentage** (owner) and is shown as `87.5%`.
+  (confirmed by the owner). The owner said `grade` is a percentage, but real 2026 grades are mostly 100–200
+  (lowest pass 114; a handful of outliers such as 3461) → shown as a plain number until the maximum is confirmed
+  (`FAJR_PORTAL_GRADE_MAX`).
 - `student.evaluation` has only 11 records (placement/exam dates with expiry; 0 for recent students) → not used.
 - **Timetable**: `op.timing` = a named time slot (`name`, `hour`, `minute`, `am_pm`, `duration`). The group's slot is
   already shown in "studies" (`op.batch.timing_id`). `op.batch.line` (453 records: `batch_id`, `date`, `day`, `hours`,
@@ -115,6 +117,7 @@ recorded in Odoo against their student number.
 | Online courses + progress | Moodle `core_user_get_users` → `core_enrol_get_users_courses` | built, works (2026-12-02) |
 | Results (course, date, grade, pass/fail/continuing, next level) | Odoo `op.student.grade`, confirmed sheets or none | built |
 | Group time slot | Odoo `op.batch.timing_id` → `op.timing` (in "studies") | built |
+| **Timetable "My classes"** (replaces the Classes page) | Odoo `op.batch`: current/upcoming groups with time, `classroom_id`, `faculty_id` (all 187 running groups have them, 2026-12-02) | built |
 | Moodle grades | `gradereport_*` functions | blocked: not allowed for the token |
 
 Rules: email shared by several Odoo students or Moodle accounts → `409 ambiguous`, nothing shown.

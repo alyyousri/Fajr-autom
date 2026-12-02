@@ -100,6 +100,11 @@ After a Stripe payment the order gets a note: *Recorded in Odoo as a draft (invo
   to the Media Library and add their links in `wp-config.php`:
   `define('FAJR_PORTAL_AVATAR_MALE', 'https://…/male.png');` and `define('FAJR_PORTAL_AVATAR_FEMALE', '…');`
 - Arabic labels: translate the texts in `fajr_portal_text()` and add `define('FAJR_PORTAL_DIR', 'rtl');`.
+- **My classes** (replaces the *Classes* page / wpDataTables Excel): the student's current and upcoming groups from
+  Odoo (`op.batch`: level, time slot, classroom, teacher, dates), with *Ongoing* / *Starts …*. Finished groups move
+  to *Study history*.
+- Grades: Odoo grades are mostly between 100 and 200 (not out of 100), so they are shown as plain numbers. Set the
+  maximum to show `155.5 / 200`: `define('FAJR_PORTAL_GRADE_MAX', 200);`.
 
 ## Student code in Fluent Forms
 
@@ -109,4 +114,6 @@ The portal snippet also adds, for any Fluent Forms form:
   sees their code already filled in (empty for visitors or accounts not linked yet);
 - enforcement: a field whose *Name Attribute* is **`student_code`** is overwritten on submission with the code saved
   on the logged-in student's account, so nobody can submit another student's code. Visitors type it themselves.
-  Recommended: name the field `student_code`, default value `{fajr_student_code}`, and optionally make it read-only.
+- display: a text field named `student_code` is filled with the saved code and made **read-only** for a logged-in
+  student whose account is linked; visitors (and accounts not linked yet) get an empty field to type in.
+  So: add a text field, set its *Name Attribute* to `student_code`, and do **not** tick Read only in the editor.

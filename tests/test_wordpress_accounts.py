@@ -139,6 +139,9 @@ class WordPressAccountTests(unittest.TestCase):
             "$GLOBALS['meta']['smartcode'] = $fajr_ff_value('', null);\n"
             "$GLOBALS['meta']['submitted'] = $fajr_ff_enforce(array('student_code' => 'SOMEONE-ELSE', 'name' => 'x'), 5, array());\n"
             "$GLOBALS['meta']['editor'] = $fajr_ff_smartcodes(array(array('shortcodes' => array())));\n"
+            "$GLOBALS['meta']['field'] = $fajr_ff_render(array('attributes' => array('name' => 'student_code', 'value' => '',"
+            " 'readonly' => 'readonly')), null);\n"
+            "$GLOBALS['meta']['other'] = $fajr_ff_render(array('attributes' => array('name' => 'email', 'value' => 'a')), null);\n"
         )
         return out["meta"]
 
@@ -147,12 +150,17 @@ class WordPressAccountTests(unittest.TestCase):
         self.assertEqual(meta["smartcode"], "FM-2005-NCR-001634")
         self.assertEqual(meta["submitted"], {"student_code": "FM-2005-NCR-001634", "name": "x"})
         self.assertIn("{fajr_student_code}", meta["editor"][0]["shortcodes"])
+        self.assertEqual(meta["field"]["attributes"], {"name": "student_code", "value": "FM-2005-NCR-001634",
+                                                       "readonly": "readonly"})
+        self.assertEqual(meta["other"]["attributes"], {"name": "email", "value": "a"})
 
     def test_fluent_forms_leave_the_typed_code_without_a_saved_one(self):
         for logged_in in (False, True):
             meta = self.fluent_forms(logged_in, "")
             self.assertEqual(meta["smartcode"], "")
             self.assertEqual(meta["submitted"]["student_code"], "SOMEONE-ELSE")
+            # فاضية وقابلة للكتابة حتى لو اتعلّمت Read only في المحرر بالغلط
+            self.assertEqual(meta["field"]["attributes"], {"name": "student_code", "value": ""})
 
     def test_dashboard_escapes_data_and_picks_the_avatar_by_gender(self):
         snippet = os.path.join(ROOT, "wordpress", "portal-snippet.php")
@@ -172,8 +180,31 @@ class WordPressAccountTests(unittest.TestCase):
         self.assertIn("&lt;script&gt;", html)
         self.assertIn("M40 14c-12", html)          # الصورة الرمادية للبنت
         self.assertNotIn("M40 14c-12", out["meta"]["male"])
-        self.assertIn("90%", html)
+        self.assertIn(">90<", html)  # الدرجة رقم بس لحد ما FAJR_PORTAL_GRADE_MAX يتحدد
         self.assertIn("Nothing due", html)
+
+    def test_timetable_shows_current_and_upcoming_classes_only(self):
+        snippet = os.path.join(ROOT, "wordpress", "portal-snippet.php")
+        out = self.run_php(
+            "function esc_html($s) { return htmlspecialchars((string) $s, ENT_QUOTES, 'UTF-8'); }\n"
+            "function esc_attr($s) { return esc_html($s); } function esc_url($s) { return esc_html($s); }\n"
+            "function current_time($f) { return '2026-12-02'; }\n"
+            "class WP_User { public $ID = 7; public $display_name = 'x'; }\n"
+            "function wp_get_current_user() { return new WP_User(); }\n"
+            f"require {snippet!r};\n"
+            "$e = array("
+            " array('course' => 'Level 18', 'start_date' => '2026-12-06', 'end_date' => '2026-12-30', 'timing' => '2.00- 4.30',"
+            "  'classroom' => 'Female 801', 'teacher' => 'T1', 'batch' => 'BT/1'),"
+            " array('course' => 'Level 17', 'start_date' => '2026-11-07', 'end_date' => '2026-12-01', 'timing' => '2.00- 4.30',"
+            "  'classroom' => 'Female 802', 'teacher' => 'T2', 'batch' => 'BT/2'));\n"
+            "$html = fajr_portal_dashboard(array('status' => 'ok', 'enrollments' => $e));\n"
+            "$GLOBALS['meta']['classes'] = substr($html, strpos($html, 'id=\"fjp-classes\"'), strpos($html, 'id=\"fjp-studies\"') - strpos($html, 'id=\"fjp-classes\"'));\n"
+        )
+        classes = out["meta"]["classes"]
+        self.assertIn("Level 18", classes)
+        self.assertIn("Female 801", classes)
+        self.assertIn("Starts 2026-12-06", classes)
+        self.assertNotIn("Level 17", classes)  # خلصت امبارح
 
 
 if __name__ == "__main__":
