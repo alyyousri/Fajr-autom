@@ -632,3 +632,92 @@ $fajr_ff_enforce = function ($formData, $formId = null, $inputConfigs = null) {
 };
 add_filter('fluentform/insert_response_data', $fajr_ff_enforce, 10, 3);
 add_filter('fluentform_insert_response_data', $fajr_ff_enforce, 10, 3);
+
+
+// =====================================================================
+// زر "Student Portal" والدخول
+// =====================================================================
+// - [fajr_portal_button]: زر بهوية الموقع لصفحة البوابة (حطه في الهيدر أو أي صفحة). أو اعمل زر/لينك عادي لصفحة البوابة.
+// - اللي مش عامل دخول ويفتح صفحة البوابة بيروح على طول لشاشة تسجيل الدخول (فيها "Create an account")، وبعد الدخول بيرجع للبوابة.
+// - الطالب (مش الموظفين) بعد تسجيل الدخول من wp-login بيروح للبوابة بدل صفحة البروفايل في لوحة التحكم.
+// رابط صفحة البوابة بيتعرف لوحده (الصفحة اللي فيها [fajr_student_portal])، أو حدده بـ FAJR_PORTAL_PAGE_URL في wp-config.php.
+add_shortcode('fajr_portal_button', 'fajr_portal_button_shortcode');
+
+function fajr_portal_page_url() {
+    if (defined('FAJR_PORTAL_PAGE_URL') && FAJR_PORTAL_PAGE_URL !== '') {
+        return FAJR_PORTAL_PAGE_URL;
+    }
+    $page_id = (int) get_option('fajr_portal_page_id');
+    if (!$page_id || get_post_status($page_id) !== 'publish') {
+        global $wpdb;
+        $like = '%' . $wpdb->esc_like('[fajr_student_portal') . '%';
+        $page_id = (int) $wpdb->get_var($wpdb->prepare(
+            "SELECT p.ID FROM {$wpdb->posts} p LEFT JOIN {$wpdb->postmeta} m ON m.post_id = p.ID AND m.meta_key = '_elementor_data'
+             WHERE p.post_type = 'page' AND p.post_status = 'publish' AND (p.post_content LIKE %s OR m.meta_value LIKE %s)
+             ORDER BY p.ID LIMIT 1", $like, $like));
+        update_option('fajr_portal_page_id', $page_id, false);
+    }
+    return $page_id ? get_permalink($page_id) : home_url('/');
+}
+
+function fajr_portal_is_portal_page() {
+    $id = get_queried_object_id();
+    return $id && is_page() && $id === (int) url_to_postid(fajr_portal_page_url());
+}
+
+function fajr_portal_button_shortcode($atts = array()) {
+    $atts = shortcode_atts(array('label' => 'Student Portal'), $atts, 'fajr_portal_button');
+    return '<a class="fajr-portal-button" href="' . esc_url(fajr_portal_page_url()) . '" style="display:inline-block;'
+        . 'background:#BA343A;color:#fff;border-radius:8px;padding:10px 22px;font-weight:700;line-height:1.2;'
+        . 'text-decoration:none;font-family:Tajawal,sans-serif" onmouseover="this.style.background=\'#9c2131\'" '
+        . 'onmouseout="this.style.background=\'#BA343A\'">' . esc_html($atts['label']) . '</a>';
+}
+
+// مش عامل دخول + صفحة البوابة -> شاشة تسجيل الدخول على طول
+add_action('template_redirect', function () {
+    if (!is_user_logged_in() && fajr_portal_is_portal_page()) {
+        wp_safe_redirect(wp_login_url(fajr_portal_page_url()));
+        exit;
+    }
+});
+
+function fajr_portal_login_is_for_portal() {
+    $to = isset($_REQUEST['redirect_to']) ? (string) wp_unslash($_REQUEST['redirect_to']) : '';
+    return $to !== '' && strpos($to, untrailingslashit(fajr_portal_page_url())) === 0;
+}
+
+// رسالة على شاشة الدخول لما الطالب جاي من البوابة
+add_filter('login_message', function ($message) {
+    if (!fajr_portal_login_is_for_portal() || (isset($_GET['action']) && $_GET['action'] !== 'login')) {
+        return $message;
+    }
+    $box = '<div style="background:#fff;border-left:4px solid #BA343A;padding:12px 14px;margin-bottom:16px;'
+        . 'box-shadow:0 1px 1px rgba(0,0,0,.04)"><strong style="color:#252A51">Student Portal</strong><br>'
+        . 'Log in with the email address you registered with at Fajr.';
+    if (get_option('users_can_register')) {
+        // من غير redirect_to: عشان بعد التسجيل تظهر رسالة "راجع إيميلك" (رابط تعيين كلمة المرور)
+        $box .= '<br>No account yet? <a href="' . esc_url(wp_registration_url()) . '"><strong>Create an account</strong></a>'
+            . ' with that same email.';
+    }
+    return $message . $box . '</div>';
+});
+
+// الطالب بعد الدخول -> البوابة (الموظفين ومن ليهم صلاحيات تعديل مابيتأثروش)
+add_filter('login_redirect', function ($redirect_to, $requested, $user) {
+    if (!($user instanceof WP_User) || user_can($user, 'edit_posts')) {
+        return $redirect_to;
+    }
+    $admin = admin_url();
+    if ($requested === '' || strpos((string) $requested, $admin) === 0) {
+        return fajr_portal_page_url();
+    }
+    return $redirect_to;
+}, 20, 3);
+
+// تذكر رقم صفحة البوابة لما الشورت كود يتعرض (أسرع من البحث)
+add_filter('do_shortcode_tag', function ($output, $tag) {
+    if ($tag === 'fajr_student_portal' && is_page() && (int) get_option('fajr_portal_page_id') !== get_queried_object_id()) {
+        update_option('fajr_portal_page_id', get_queried_object_id(), false);
+    }
+    return $output;
+}, 10, 2);

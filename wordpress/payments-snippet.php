@@ -1,6 +1,9 @@
 <?php
 /**
- * WPCode Snippet: تسجيل مدفوعات WooCommerce (Stripe) في Odoo
+ * WPCode Snippet: تسجيل مدفوعات WooCommerce و Fluent Forms (Stripe) في Odoo
+ *
+ * Fluent Forms (فورم دفع المصروفات، رقم 4): بعد ما الدفعة تبقى Paid بيتبعت للخدمة: سطر "مصروفات الدراسة - الكورس"
+ * وسطر "رسوم الدفع الأونلاين"، على كود الطالب اللي في خانة student_code. النتيجة بتتسجل في سجل الإدخال (Entry logs).
  *
  * - بيضيف خانة "كود الطالب" إلزامية في صفحة الدفع (Checkout الكلاسيكي). الطالب اللي عامل دخول وكوده محفوظ على حسابه
  *   (من البوابة أو من فورم التسجيل) مابيكتبوش: الكود المحفوظ هو اللي بيتسجل بيه دايمًا.
@@ -165,4 +168,177 @@ function fajr_pay_send_order($order_id) {
         fajr_pay_log('FORBIDDEN (403): FAJR_WEBHOOK_SECRET differs from WEBHOOK_SECRET on the server');
     }
     $order->save();
+}
+
+
+// =====================================================================
+// Fluent Forms: فورم دفع المصروفات
+// =====================================================================
+// أرقام فورمات الدفع (بفاصلة) وأسماء الحقول (Name Attribute في Fluent Forms)
+if (!defined('FAJR_FF_PAYMENT_FORM_IDS')) {
+    define('FAJR_FF_PAYMENT_FORM_IDS', '4');
+}
+if (!defined('FAJR_FF_FEES_FIELD')) {
+    define('FAJR_FF_FEES_FIELD', 'custom-payment-amount');      // Studying Fees
+}
+if (!defined('FAJR_FF_ONLINE_FEE_FIELD')) {
+    define('FAJR_FF_ONLINE_FEE_FIELD', 'custom-payment-amount_1'); // Online Payment Fees (2.5%)
+}
+if (!defined('FAJR_FF_COURSE_FIELD')) {
+    define('FAJR_FF_COURSE_FIELD', 'input_text');               // Your Course
+}
+if (!defined('FAJR_STUDENT_CODE_FIELD')) {
+    define('FAJR_STUDENT_CODE_FIELD', 'student_code');          // Student ID
+}
+
+function fajr_ff_payment_form_ids() {
+    return array_values(array_filter(array_map('intval', explode(',', (string) FAJR_FF_PAYMENT_FORM_IDS))));
+}
+
+// Fluent Forms Pro بيشغّل الحدث ده لما حالة الدفع تتغير (من Stripe)؛ بنبعت بس لما تبقى paid
+$fajr_ff_paid = function ($new_status, $submission = null) {
+    if ($new_status !== 'paid') {
+        return;
+    }
+    $id = is_object($submission) && isset($submission->id) ? (int) $submission->id
+        : (is_array($submission) && isset($submission['id']) ? (int) $submission['id'] : (int) $submission);
+    if ($id > 0) {
+        fajr_ff_send_payment($id);
+    }
+};
+add_action('fluentform/after_payment_status_change', $fajr_ff_paid, 20, 2);
+add_action('fluentform_after_payment_status_change', $fajr_ff_paid, 20, 2); // الإصدارات القديمة
+add_action('fajr_ff_pay_retry', 'fajr_ff_send_payment');
+
+function fajr_ff_submission($id) {
+    global $wpdb;
+    return $wpdb->get_row($wpdb->prepare("SELECT * FROM {$wpdb->prefix}fluentform_submissions WHERE id = %d", $id));
+}
+
+/** رقم عملية Stripe (لو جدول المعاملات موجود) */
+function fajr_ff_charge_id($id) {
+    global $wpdb;
+    $table = $wpdb->prefix . 'fluentform_transactions';
+    if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $table)) !== $table) {
+        return '';
+    }
+    return (string) $wpdb->get_var($wpdb->prepare(
+        "SELECT charge_id FROM {$table} WHERE submission_id = %d ORDER BY id DESC LIMIT 1", $id));
+}
+
+function fajr_ff_amount($raw) {
+    $raw = is_scalar($raw) ? str_replace(array(',', ' '), '', (string) $raw) : '';
+    return is_numeric($raw) ? round((float) $raw, 2) : 0.0;
+}
+
+/** محتوى الدفعة بالشكل اللي الخدمة مستنياه */
+function fajr_ff_payload($submission) {
+    $data   = json_decode((string) $submission->response, true);
+    $data   = is_array($data) ? $data : array();
+    $course = isset($data[FAJR_FF_COURSE_FIELD]) && is_scalar($data[FAJR_FF_COURSE_FIELD])
+        ? sanitize_text_field((string) $data[FAJR_FF_COURSE_FIELD]) : '';
+    $fees   = fajr_ff_amount(isset($data[FAJR_FF_FEES_FIELD]) ? $data[FAJR_FF_FEES_FIELD] : '');
+    $online = fajr_ff_amount(isset($data[FAJR_FF_ONLINE_FEE_FIELD]) ? $data[FAJR_FF_ONLINE_FEE_FIELD] : '');
+    $total  = round(((float) $submission->payment_total) / 100, 2); // Fluent Forms بيخزن المبلغ بالسنت
+
+    $lines = array();
+    if ($fees > 0) {
+        $lines[] = array('code' => '', 'name' => 'Studying fees' . ($course !== '' ? ' - ' . $course : ''),
+                         'quantity' => 1, 'unit_price' => $fees);
+    }
+    if ($online > 0) {
+        $lines[] = array('code' => '', 'name' => 'Online payment fee', 'quantity' => 1, 'unit_price' => $online);
+    }
+    if (!$lines) {
+        $lines[] = array('code' => '', 'name' => 'Studying fees' . ($course !== '' ? ' - ' . $course : ''),
+                         'quantity' => 1, 'unit_price' => $total);
+    }
+    return array(
+        'source'       => 'fluentforms',
+        'kind'         => 'registration',
+        'order_id'     => (string) (int) $submission->id,
+        'student_code' => fajr_pay_clean_code(isset($data[FAJR_STUDENT_CODE_FIELD]) ? $data[FAJR_STUDENT_CODE_FIELD] : ''),
+        'currency'     => strtoupper((string) $submission->currency),
+        'total'        => $total,
+        'paid_at'      => function_exists('current_time') ? current_time('Y-m-d') : gmdate('Y-m-d'),
+        'gateway_ref'  => fajr_ff_charge_id((int) $submission->id),
+        'lines'        => $lines,
+    );
+}
+
+/** سطر في سجل الإدخال في Fluent Forms (Entries > الإدخال > Logs) */
+function fajr_ff_entry_log($submission, $status, $title, $description) {
+    $log = array(
+        'parent_source_id' => (int) $submission->form_id,
+        'source_type'      => 'submission_item',
+        'source_id'        => (int) $submission->id,
+        'component'        => 'Fajr Odoo',
+        'status'           => $status,
+        'title'            => $title,
+        'description'      => $description,
+    );
+    do_action('fluentform/log_data', $log);
+    do_action('ff_log_data', $log); // الإصدارات القديمة
+}
+
+/** بيرجع array(HTTP code, JSON data) */
+function fajr_pay_post($payload) {
+    $response = wp_remote_post(FAJR_PAYMENTS_URL, array(
+        'timeout' => 30,
+        'headers' => array('Content-Type' => 'application/json', 'X-Webhook-Token' => FAJR_WEBHOOK_SECRET),
+        'body'    => wp_json_encode($payload),
+    ));
+    if (is_wp_error($response)) {
+        return array(0, null);
+    }
+    return array((int) wp_remote_retrieve_response_code($response), json_decode(wp_remote_retrieve_body($response), true));
+}
+
+function fajr_ff_send_payment($submission_id) {
+    $submission_id = (int) $submission_id;
+    $state_key = 'fajr_ff_odoo_' . $submission_id;
+    if (in_array(get_option($state_key), array('done', 'manual'), true)) {
+        return;
+    }
+    $submission = fajr_ff_submission($submission_id);
+    if (!$submission || !in_array((int) $submission->form_id, fajr_ff_payment_form_ids(), true)) {
+        return;
+    }
+    if ((string) $submission->payment_status !== 'paid' || strpos((string) $submission->payment_method, 'stripe') !== 0) {
+        return; // Stripe المدفوع بس
+    }
+    if (FAJR_WEBHOOK_SECRET === '') {
+        fajr_pay_log('FAJR_WEBHOOK_SECRET is empty - entry ' . $submission_id . ' not sent to Odoo');
+        return;
+    }
+
+    list($code, $data) = fajr_pay_post(fajr_ff_payload($submission));
+    $message = (is_array($data) && isset($data['message'])) ? sanitize_text_field($data['message']) : '';
+
+    if ($code === 200) {
+        update_option($state_key, 'done', false);
+        fajr_ff_entry_log($submission, 'success', 'Recorded in Odoo',
+            'Draft invoice ' . (int) $data['invoice_id'] . ' and payment ' . (int) $data['payment_id'] . ' for the accountant to review.'
+            . (!empty($data['warnings']) ? ' Check: ' . sanitize_text_field(implode('; ', (array) $data['warnings'])) : ''));
+        return;
+    }
+    if ($code === 400 || $code === 422) {
+        update_option($state_key, 'manual', false);
+        fajr_ff_entry_log($submission, 'failed', 'NOT recorded in Odoo', $message . ': record this payment by hand.');
+        fajr_pay_log('Entry ' . $submission_id . ' needs manual recording: ' . $message);
+        return;
+    }
+    $tries_key = 'fajr_ff_odoo_tries_' . $submission_id;
+    $tries = (int) get_option($tries_key) + 1;
+    update_option($tries_key, $tries, false);
+    if ($tries < FAJR_PAYMENTS_MAX_TRIES) {
+        wp_schedule_single_event(time() + 15 * MINUTE_IN_SECONDS, 'fajr_ff_pay_retry', array($submission_id));
+        fajr_ff_entry_log($submission, 'info', 'Odoo not reached', 'HTTP ' . $code . ', retry ' . $tries . '/' . FAJR_PAYMENTS_MAX_TRIES . ' in 15 min.');
+    } else {
+        update_option($state_key, 'manual', false);
+        fajr_ff_entry_log($submission, 'failed', 'NOT recorded in Odoo', 'After ' . $tries . ' tries (HTTP ' . $code . '): record this payment by hand.');
+    }
+    if ($code === 403) {
+        fajr_pay_log('FORBIDDEN (403): FAJR_WEBHOOK_SECRET differs from WEBHOOK_SECRET on the server');
+    }
 }

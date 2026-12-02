@@ -66,7 +66,17 @@ Logs: `[Fajr Portal] ...` lines, e.g. `FORBIDDEN (403)` when the two secrets dif
 
 ## Payments snippet
 
-`payments-snippet.php` is a **separate** WPCode PHP snippet for WooCommerce (books paid with Stripe):
+`payments-snippet.php` is a **separate** PHP snippet for payments made with Stripe on WordPress:
+WooCommerce (books) and the Fluent Forms fee payment form.
+
+**Fluent Forms (form 4, "Payment form")**: when an entry's payment becomes *paid* by Stripe, it is sent to Odoo as a
+draft invoice in the student-claims journal with two lines, *Studying fees - <Your Course>* and *Online payment fee*,
+plus a draft payment in the Stripe journal, for the student code in the `student_code` field. The result is added to
+the entry's logs (*Recorded in Odoo* / *NOT recorded in Odoo: record this payment by hand*). Settings:
+`FAJR_FF_PAYMENT_FORM_IDS` ('4'), `FAJR_FF_FEES_FIELD` (`custom-payment-amount`), `FAJR_FF_ONLINE_FEE_FIELD`
+(`custom-payment-amount_1`), `FAJR_FF_COURSE_FIELD` (`input_text`).
+
+**WooCommerce** (books):
 
 1. WPCode → Add New → PHP Snippet, paste `payments-snippet.php` without the first `<?php` line, activate.
    It uses `FAJR_WEBHOOK_SECRET` (already defined for the registration snippet, ideally in `wp-config.php`).
@@ -105,6 +115,18 @@ After a Stripe payment the order gets a note: *Recorded in Odoo as a draft (invo
   to *Study history*.
 - Grades: Odoo grades are mostly between 100 and 200 (not out of 100), so they are shown as plain numbers. Set the
   maximum to show `155.5 / 200`: `define('FAJR_PORTAL_GRADE_MAX', 200);`.
+
+## "Student Portal" button and login
+
+- `[fajr_portal_button]` shows a "Student Portal" button in the site's style (`[fajr_portal_button label="…"]` for
+  another text). Or add a normal button/menu link to the portal page (e.g. Blocksy header builder → *Button*).
+- A visitor who is not logged in and opens the portal page is sent to the WordPress login screen, which shows a
+  *Student Portal* note and a *Create an account* link (only when *Anyone can register* is on). After logging in they
+  come back to the portal.
+- Students (users who cannot edit posts) who log in from the login screen land on the portal instead of the admin
+  profile page, also after setting their password from the registration email. Staff are not affected.
+- The portal page is found automatically (the published page containing `[fajr_student_portal]`); to force it:
+  `define('FAJR_PORTAL_PAGE_URL', 'https://fajr.com/…/');`.
 
 ## Student code in Fluent Forms
 

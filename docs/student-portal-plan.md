@@ -163,11 +163,15 @@ the rest is still shown. Up to 50 records per section.
 
 ### Still to decide / do
 1. Deploy (merge to `main`) and install `wordpress/payments-snippet.php`; first real orders: check the drafts.
-2. Which company should online payments of students from other branches go to? Now: always the Stripe company,
-   with the student's branch as analytic account. If each branch is its own company, each needs its own Stripe journal.
-3. Currency: the Stripe journal has no own currency (company EGP). Payments in USD would be recorded in USD on it.
-4. Fluent Forms (registration): which forms, which fields hold the student code and the fee items, and whether a
-   payment should close the matching draft `op.student.fees.details` line.
+2. Company: all Stripe payments are recorded in the Stripe journal's company ("مركز فجر مدينة نصر"), with the
+   student's branch as analytic account (owner: payments go through Stripe).
+3. Currency (owner): EGP and USD. The Stripe journal has no own currency (company EGP); USD payments are recorded in
+   USD on it (tried on staging).
+4. Fluent Forms fee payment form (form 4) – **built** (2026-12-02): fields `student_code`, `input_text` (course),
+   `custom-payment-amount` (studying fees), `custom-payment-amount_1` (2.5 % online fee, recorded as its own line).
+   Hook `fluentform/after_payment_status_change` → paid + Stripe. Tried on stage_db in USD: draft invoice in the
+   student-claims journal (branch `[BRO4] ONL`, both lines on 40101) + linked USD payment, repeat = no-op, posting
+   both → paid. Open: should a payment also close the matching draft `op.student.fees.details` line?
 5. Refunds in WooCommerce/Stripe: credit note in Odoo or by hand (now: by hand).
 6. WooCommerce checkout type (classic vs block) on the live site.
 

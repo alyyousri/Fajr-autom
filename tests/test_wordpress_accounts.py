@@ -206,6 +206,21 @@ class WordPressAccountTests(unittest.TestCase):
         self.assertIn("Starts 2026-12-06", classes)
         self.assertNotIn("Level 17", classes)  # خلصت امبارح
 
+    def test_portal_button_links_to_the_portal_page(self):
+        snippet = os.path.join(ROOT, "wordpress", "portal-snippet.php")
+        out = self.run_php(
+            "function esc_html($s) { return htmlspecialchars((string) $s, ENT_QUOTES, 'UTF-8'); }\n"
+            "function esc_url($s) { return esc_html($s); }\n"
+            "function shortcode_atts($d, $a) { return array_merge($d, (array) $a); }\n"
+            "define('FAJR_PORTAL_PAGE_URL', 'https://fajr.com/student-portal/');\n"
+            f"require {snippet!r};\n"
+            "$GLOBALS['meta']['button'] = fajr_portal_button_shortcode();\n"
+            "$GLOBALS['meta']['label'] = fajr_portal_button_shortcode(array('label' => 'بوابة الطالب'));\n"
+        )
+        self.assertIn('href="https://fajr.com/student-portal/"', out["meta"]["button"])
+        self.assertIn(">Student Portal</a>", out["meta"]["button"])
+        self.assertIn(">بوابة الطالب</a>", out["meta"]["label"])
+
 
 if __name__ == "__main__":
     unittest.main()

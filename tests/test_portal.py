@@ -80,7 +80,7 @@ class PortalTokenTests(unittest.TestCase):
     def test_token_signed_by_the_wordpress_snippet_is_accepted(self):
         snippet = os.path.join(ROOT, "wordpress", "portal-snippet.php")
         script = (
-            "<?php function add_shortcode($a, $b) {} function add_filter() {}\n"
+            "<?php function add_shortcode($a, $b) {} function add_filter() {} function add_action() {}\n"
             f"require {snippet!r};\n"
             "echo fajr_portal_token($argv[1], $argv[2], 12, 120), \"\\n\", fajr_portal_token($argv[1], $argv[2], 12, 120, null, 'FM-2005-NCR-001634');\n"
         )

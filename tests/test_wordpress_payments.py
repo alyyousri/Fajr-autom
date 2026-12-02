@@ -1,0 +1,126 @@
+"""
+اختبارات جزء Fluent Forms في wordpress/payments-snippet.php (فورم دفع المصروفات) بدوال ووردبريس وهمية،
+والتأكد إن الخدمة (payments_service.parse_payment) بتقبل اللي السنيبت بيبعته.
+
+التشغيل من مجلد المشروع:
+    python -m unittest discover -s tests -v
+"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import payments_service as PS  # noqa: E402
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+STUBS = r"""<?php
+$GLOBALS['options'] = array(); $GLOBALS['posts'] = array(); $GLOBALS['logs'] = array(); $GLOBALS['events'] = array();
+$GLOBALS['reply'] = array('code' => 200, 'body' => '{"status":"recorded","invoice_id":901,"payment_id":902,"warnings":[]}');
+function add_action() {} function add_filter() {}
+function sanitize_text_field($v) { return trim(strip_tags((string) $v)); }
+function wp_unslash($v) { return $v; }
+function get_user_meta() { return ''; }
+function current_time($f) { return '2026-12-02'; }
+function get_option($k, $d = false) { return isset($GLOBALS['options'][$k]) ? $GLOBALS['options'][$k] : $d; }
+function update_option($k, $v, $a = null) { $GLOBALS['options'][$k] = $v; return true; }
+function wp_json_encode($v) { return json_encode($v); }
+function wp_remote_post($url, $args) { $GLOBALS['posts'][] = json_decode($args['body'], true); return $GLOBALS['reply']; }
+function is_wp_error($v) { return false; }
+function wp_remote_retrieve_response_code($r) { return $r['code']; }
+function wp_remote_retrieve_body($r) { return $r['body']; }
+function wp_schedule_single_event($t, $hook, $args) { $GLOBALS['events'][] = array($hook, $args); }
+function do_action($hook, $log) { $GLOBALS['logs'][] = array($hook, $log['status'], $log['title']); }
+define('MINUTE_IN_SECONDS', 60);
+define('FAJR_WEBHOOK_SECRET', 's3cret');
+class FakeWpdb {
+    public $prefix = 'wp_'; public $sub;
+    function prepare($q) { $a = func_get_args(); array_shift($a); return vsprintf(str_replace(array('%d', '%s'), array('%d', "'%s'"), $q), $a); }
+    function get_row($q) { return $this->sub; }
+    function get_var($q) { return strpos($q, 'SHOW TABLES') === 0 ? 'wp_fluentform_transactions' : 'pi_3Qxyz'; }
+}
+$GLOBALS['wpdb'] = new FakeWpdb();
+$GLOBALS['wpdb']->sub = (object) array(
+    'id' => 812, 'form_id' => 4, 'payment_status' => 'paid', 'payment_method' => 'stripe', 'currency' => 'usd',
+    'payment_total' => 15375,
+    'response' => json_encode(array('student_code' => 'MA-2026-[BRO4] ONL-037519', 'input_text' => 'Arabic Level 3',
+                                    'custom-payment-amount' => '150', 'custom-payment-amount_1' => '3.75')),
+);
+"""
+
+
+@unittest.skipUnless(shutil.which("php"), "php is not installed")
+class FluentFormsPaymentTests(unittest.TestCase):
+    def run_php(self, body):
+        snippet = os.path.join(ROOT, "wordpress", "payments-snippet.php")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "case.php")
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write(STUBS + f"require {snippet!r};\n" + body + "\necho json_encode(array("
+                             "'posts' => $GLOBALS['posts'], 'options' => $GLOBALS['options'], "
+                             "'logs' => $GLOBALS['logs'], 'events' => $GLOBALS['events']));\n")
+            result = subprocess.run(["php", path], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        return json.loads(result.stdout.strip().splitlines()[-1])
+
+    def test_paid_entry_is_sent_once_with_fees_and_online_fee_lines(self):
+        out = self.run_php("$fajr_ff_paid('paid', $GLOBALS['wpdb']->sub); fajr_ff_send_payment(812);")
+        self.assertEqual(len(out["posts"]), 1)  # المرة التانية اتجاهلت (done)
+        payload = out["posts"][0]
+        self.assertEqual(payload["source"], "fluentforms")
+        self.assertEqual(payload["kind"], "registration")
+        self.assertEqual(payload["order_id"], "812")
+        self.assertEqual(payload["student_code"], "MA-2026-[BRO4] ONL-037519")
+        self.assertEqual(payload["currency"], "USD")
+        self.assertEqual(payload["total"], 153.75)
+        self.assertEqual(payload["gateway_ref"], "pi_3Qxyz")
+        self.assertEqual(payload["lines"], [
+            {"code": "", "name": "Studying fees - Arabic Level 3", "quantity": 1, "unit_price": 150},
+            {"code": "", "name": "Online payment fee", "quantity": 1, "unit_price": 3.75},
+        ])
+        self.assertEqual(out["options"]["fajr_ff_odoo_812"], "done")
+        self.assertEqual(out["logs"][0][1:], ["success", "Recorded in Odoo"])
+
+        # الخدمة بتقبل نفس الشكل، والمجموع مطابق
+        parsed = PS.parse_payment(payload)
+        self.assertEqual(parsed["origin"], "FF-812")
+        self.assertEqual(parsed["lines_total"], parsed["total"])
+
+    def test_other_statuses_forms_and_methods_are_ignored(self):
+        cases = (
+            "$fajr_ff_paid('pending', $GLOBALS['wpdb']->sub);",
+            "$GLOBALS['wpdb']->sub->form_id = 5; fajr_ff_send_payment(812);",
+            "$GLOBALS['wpdb']->sub->payment_method = 'paypal'; fajr_ff_send_payment(812);",
+            "$GLOBALS['wpdb']->sub->payment_status = 'pending'; fajr_ff_send_payment(812);",
+        )
+        for case in cases:
+            self.assertEqual(self.run_php(case)["posts"], [], case)
+
+    def test_rejected_payment_is_marked_for_manual_recording(self):
+        out = self.run_php("$GLOBALS['reply'] = array('code' => 422, 'body' => '{\"status\":\"rejected\",\"message\":\"student_not_found\"}');"
+                           "fajr_ff_send_payment(812); fajr_ff_send_payment(812);")
+        self.assertEqual(len(out["posts"]), 1)
+        self.assertEqual(out["options"]["fajr_ff_odoo_812"], "manual")
+        self.assertEqual(out["logs"][0][1:], ["failed", "NOT recorded in Odoo"])
+        self.assertEqual(out["events"], [])
+
+    def test_odoo_down_is_retried_later(self):
+        out = self.run_php("$GLOBALS['reply'] = array('code' => 502, 'body' => '{}'); fajr_ff_send_payment(812);")
+        self.assertEqual(out["events"], [["fajr_ff_pay_retry", [812]]])
+        self.assertNotIn("fajr_ff_odoo_812", out["options"])
+        self.assertEqual(out["options"]["fajr_ff_odoo_tries_812"], 1)
+
+    def test_without_separate_amounts_the_total_is_one_line(self):
+        out = self.run_php("$GLOBALS['wpdb']->sub->response = json_encode(array('student_code' => 'C-1'));"
+                           "fajr_ff_send_payment(812);")
+        self.assertEqual(out["posts"][0]["lines"],
+                         [{"code": "", "name": "Studying fees", "quantity": 1, "unit_price": 153.75}])
+
+
+if __name__ == "__main__":
+    unittest.main()
