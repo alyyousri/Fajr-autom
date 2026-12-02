@@ -126,7 +126,11 @@ the rest is still shown. Up to 50 records per section.
   not exist on the server (round 2); `ODOO_DB` now holds the production database's name (cloud environment and Render).
   Odoo 13 has no API keys: the integration user authenticates with its password.
 - Moodle: https://learn.fajr.com.
-- Cloud environment `fajr-autom` allows only sys.fajr.com and learn.fajr.com.
+- Cloud environment `fajr-autom` allows only sys.fajr.com and learn.fajr.com, plus api.render.com through a saved
+  Render API key (2026-12-02): services, deploys and logs are readable; environment variables are not (403).
+- Render check (2026-12-02): the live deploy is still commit `9f55775` (17 Nov), so the portal is **not deployed** yet.
+  Odoo works from Render (students created on 28 Nov and 1 Dec). On 27 Nov Odoo timed out for about an hour and one
+  registration gave up after 3 retries (log: `Odoo retry GAVE UP`): that student must be added to Odoo by hand.
 
 ## Next steps
 1. Moodle admin: add `core_enrol_get_users_courses` (and `core_webservice_get_site_info`; later `gradereport_overview_get_course_grades`
