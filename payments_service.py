@@ -169,10 +169,8 @@ def record_payment(payment):
                        ["state", "!=", "cancel"]]],
                      {"fields": ["id", "partner_id", "currency_id", "company_id"], "limit": 1})
 
-    # ---- 2) الطالب بالكود (مطابقة تامة) ----
-    students = _call(models, uid, "op.student", "search_read",
-                     [[[odoo.STUDENT_CODE_FIELD, "=", payment["student_code"]]]],
-                     {"fields": ["id", "partner_id", "branch"], "limit": 2})
+    # ---- 2) الطالب بالكود (مطابقة تامة، وإلا من غير مسافات وحالة الحروف) ----
+    students = _find_students_by_code(models, uid, payment["student_code"])
     if not students:
         raise PaymentRecordError("student_not_found")
     if len(students) > 1:
@@ -218,6 +216,33 @@ def record_payment(payment):
         payment_id = _create_payment(models, uid, payment, partner_id, invoice_id, company_id, currency_id)
     return {"invoice_id": invoice_id, "payment_id": payment_id, "already_recorded": already and bool(payments),
             "warnings": warnings}
+
+
+def _normalize_code(code):
+    """الكود من غير أي مسافات وبحروف كبيرة: 'ma-2026-[bro4]onl-037519' = 'MA-2026-[BRO4] ONL-037519'"""
+    return re.sub(r"\s+", "", str(code or "")).upper()
+
+
+def _find_students_by_code(models, uid, code):
+    """
+    مطابقة تامة الأول. لو مفيش، الطالب بيكون كتب الكود بإيده بمسافة زيادة/ناقصة أو حروف صغيرة: بندور بالأرقام اللي في آخر
+    الكود (مسلسل الطالب) ونقارن بعد شيل المسافات وتوحيد الحروف. أي رقم مختلف = مش هو. أكتر من طالب = مرفوض (ambiguous).
+    """
+    fields = {"fields": ["id", "partner_id", "branch", odoo.STUDENT_CODE_FIELD], "limit": 2}
+    students = _call(models, uid, "op.student", "search_read", [[[odoo.STUDENT_CODE_FIELD, "=", code]]], fields)
+    if students:
+        return students
+    serial = re.search(r"(\d{4,})\s*$", code)
+    if not serial:
+        return []
+    wanted = _normalize_code(code)
+    candidates = _call(models, uid, "op.student", "search_read",
+                       [[[odoo.STUDENT_CODE_FIELD, "ilike", serial.group(1)]]],
+                       {"fields": fields["fields"], "limit": 50})
+    matches = [row for row in candidates if _normalize_code(row.get(odoo.STUDENT_CODE_FIELD)) == wanted]
+    if matches:
+        logger.info("Payments: student code matched after ignoring spaces/case")
+    return matches[:2]
 
 
 def _communication(payment):

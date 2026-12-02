@@ -32,7 +32,8 @@ class FakeOdoo:
     """بيرد على execute_kw حسب (model, method) وبيسجل كل عمليات الإنشاء"""
 
     def __init__(self):
-        self.students = [{"id": 7, "partner_id": [70, "Sara"], "branch": [253, "[BR03] NCR"]}]
+        self.students = [{"id": 7, "partner_id": [70, "Sara"], "branch": [253, "[BR03] NCR"],
+                          O.STUDENT_CODE_FIELD: ORDER["student_code"]}]
         self.invoices = []
         self.payments = []
         self.created = []
@@ -50,8 +51,12 @@ class FakeOdoo:
         if key == ("account.move", "search_read"):
             return list(self.invoices)
         if key == ("op.student", "search_read"):
-            assert args[0] == [[O.STUDENT_CODE_FIELD, "=", ORDER["student_code"]]], args
-            return list(self.students)
+            field, op, value = args[0][0]
+            assert field == O.STUDENT_CODE_FIELD, args
+            if op == "=":
+                return [s for s in self.students if s.get(O.STUDENT_CODE_FIELD, ORDER["student_code"]) == value]
+            assert op == "ilike", args
+            return [s for s in self.students if value in s.get(O.STUDENT_CODE_FIELD, ORDER["student_code"])]
         if key == ("account.journal", "read"):
             if kwargs.get("fields") == ["default_credit_account_id"]:
                 return [{"id": i, "default_credit_account_id": self.journal_accounts.get(i, False)} for i in args[0]]
@@ -148,6 +153,19 @@ class RecordPaymentTests(unittest.TestCase):
         with self.assertRaises(PS.PaymentRecordError) as ctx:
             self.record()
         self.assertEqual(str(ctx.exception), "student_not_found")
+        self.assertEqual(self.odoo.created, [])
+
+    def test_typed_code_with_other_spaces_or_case_is_matched(self):
+        for typed in ("fm-2005-ncr-001634", "FM-2005- NCR-001634", " fm-2005-NCR -001634 "):
+            self.odoo.created.clear(); self.odoo.invoices.clear(); self.odoo.payments.clear()
+            self.record(student_code=typed)
+            [invoice] = self.odoo.created_of("account.move")
+            self.assertEqual(invoice["student_id"], 7, typed)
+
+    def test_a_different_serial_or_prefix_is_not_matched(self):
+        for typed in ("FM-2005-NCR-001635", "MA-2005-NCR-001634", "001634"):
+            with self.assertRaises(PS.PaymentRecordError, msg=typed):
+                self.record(student_code=typed)
         self.assertEqual(self.odoo.created, [])
 
     def test_shared_student_code_is_rejected(self):
