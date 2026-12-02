@@ -43,3 +43,51 @@ The snippet writes `[Fajr Webhook] ...` lines with `error_log()` (hosting PHP er
 Typical lines: `OK (200): {"status":"success",...}`, `{"status":"skipped",...}` for On-site,
 `FAILED (403)` for a wrong secret, and `Ignored form id=N (...)` when another Fluent Form is submitted
 (or when `FAJR_LEVEL_TEST_FORM_ID` does not match the admission form – the admission form is **5**).
+
+## Student portal snippet
+
+`portal-snippet.php` is a **separate** WPCode PHP snippet. It adds the shortcode `[fajr_student_portal]`, which shows the
+logged-in user's details, studies, results, invoices and upcoming fees (Odoo) and online courses (Moodle). Visitors who are not logged in see a login link.
+
+1. WPCode → Add New → PHP Snippet, paste `portal-snippet.php` without the first `<?php` line, activate.
+2. Define the secret in `wp-config.php` (same value as `PORTAL_SECRET` on the server, **different** from the webhook
+   secret, English letters and digits only, 32+ characters):
+   ```php
+   define('FAJR_PORTAL_SECRET', 'the-same-value-as-PORTAL_SECRET');
+   ```
+3. Create a page (e.g. "My portal") containing `[fajr_student_portal]`.
+4. Students register themselves on WordPress with the email they used in the admission form. Keep WordPress's own email
+   confirmation (the password is set from an emailed link). Do not use a registration form that skips it.
+
+The student is matched by the WordPress account's email, so a student who registers with a different email sees
+"We could not find a student record". Labels are in `fajr_portal_text()`: edit or translate them there.
+The page is marked `DONOTCACHEPAGE` so caching plugins do not store one student's data.
+Logs: `[Fajr Portal] ...` lines, e.g. `FORBIDDEN (403)` when the two secrets differ or the server clock is wrong.
+
+## Payments snippet
+
+`payments-snippet.php` is a **separate** WPCode PHP snippet for WooCommerce (books paid with Stripe):
+
+1. WPCode → Add New → PHP Snippet, paste `payments-snippet.php` without the first `<?php` line, activate.
+   It uses `FAJR_WEBHOOK_SECRET` (already defined for the registration snippet, ideally in `wp-config.php`).
+2. The checkout page must be the classic checkout (`[woocommerce_checkout]`): the snippet adds a required
+   **Student code** field there. (The block checkout does not show classic fields.)
+3. Each book's **SKU** in WooCommerce must equal its code (*Internal Reference*) in Odoo.
+
+After a Stripe payment the order gets a note: *Recorded in Odoo as a draft (invoice …, payment …)*, or
+*NOT recorded in Odoo (reason): record this payment by hand*. If the service does not answer, it retries every
+15 minutes, 5 times. Only payment methods whose ID starts with `stripe` are sent.
+
+## WordPress accounts and the student code
+
+- **New students**: the registration snippet (`wpcode-snippet.php`) creates a WordPress account for every admission
+  form submission whose email has no account yet, and WordPress emails a link to set the password. If Odoo created
+  the student in that request, the student code is saved on the account. Turn it off with
+  `define('FAJR_CREATE_WP_ACCOUNTS', false);`. Several admission forms (e.g. an on-site copy):
+  `define('FAJR_LEVEL_TEST_FORM_ID', '5,9');`.
+- **Existing students** register on WordPress themselves (Settings → General → *Anyone can register*; with
+  WooCommerce, enable *send a link to set the password* instead of letting users choose one). On their first visit to
+  the portal page the code is found by email and saved on the account.
+- The code is stored in the user meta `fajr_student_code`. It is written only from the service's answers, never from
+  a form, and the portal and the WooCommerce checkout use it. To unlink an account, delete that meta (e.g. with a
+  user-meta plugin) and the next portal visit links it again by email.

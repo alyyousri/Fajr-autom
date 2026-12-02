@@ -6,6 +6,11 @@
  * التسجيل التلقائي لقسم الأون لاين فقط: السيرفر بيتجاهل On-site (study_mode)،
  * فالسنيبت بيبعت كل الطلبات والسيرفر هو اللي بيقرر.
  *
+ * حساب ووردبريس: كل طالب بيسجل في الفورم بيتعمل له حساب ووردبريس بإيميله (لو مش موجود)، ووردبريس بيبعتله
+ * رابط يحط منه كلمة المرور (ده كمان بيثبت إن الإيميل بتاعه). لو Odoo عمل له طالب جديد دلوقتي، كود الطالب
+ * بيتحفظ على الحساب، والبوابة والمدفوعات بتعرفه بيه. الطلاب القدام بيسجلوا في ووردبريس بنفسهم، والكود بيتحفظ
+ * أول ما يفتحوا البوابة.
+ *
  * نوع الـ Snippet في WPCode: PHP Snippet
  * استبدل السنيبت القديم بالكامل بهذا (ماتسيبش نسختين شغالين مع بعض).
  */
@@ -21,11 +26,31 @@ if (!defined('FAJR_WEBHOOK_SECRET')) {
     define('FAJR_WEBHOOK_SECRET', '');
 }
 // Form ID بتاع فورم القبول (Fluent Forms > All Forms > الـ Shortcode: [fluentform id="X"])
+// أكتر من فورم (مثلا نسخة الأون سايت): اكتب الأرقام بفاصلة، زي '5,9'
 if (!defined('FAJR_LEVEL_TEST_FORM_ID')) {
     define('FAJR_LEVEL_TEST_FORM_ID', 5);
 }
+// إنشاء حساب ووردبريس تلقائي لكل طالب بيسجل في الفورم (false لإيقافه)
+if (!defined('FAJR_CREATE_WP_ACCOUNTS')) {
+    define('FAJR_CREATE_WP_ACCOUNTS', true);
+}
+if (!defined('FAJR_STUDENT_CODE_META')) {
+    define('FAJR_STUDENT_CODE_META', 'fajr_student_code');
+}
 
 add_action('fluentform_submission_inserted', 'fajr_send_to_webhook', 20, 3);
+add_action('fluentform_submission_inserted', 'fajr_create_wp_account', 30, 3);
+
+/** أرقام فورمات القبول */
+function fajr_admission_form_ids() {
+    return array_values(array_filter(array_map('intval', explode(',', (string) FAJR_LEVEL_TEST_FORM_ID))));
+}
+
+if (!function_exists('fajr_student_code_of')) {
+    function fajr_student_code_of($user_id) {
+        return $user_id ? trim((string) get_user_meta((int) $user_id, FAJR_STUDENT_CODE_META, true)) : '';
+    }
+}
 
 function fajr_log($message) {
     error_log('[Fajr Webhook] ' . $message);
@@ -120,8 +145,8 @@ function fajr_send_to_webhook($entryId, $formData, $form) {
 
     // نشتغل بس على فورم القبول. أي فورم تاني بيتسجل في اللوج بس (رقمه، بدون أي بيانات)
     // عشان لو الرقم اتغير نلاحظ فورًا بدل ما السنيبت يسكت.
-    if ((int) $form->id !== (int) FAJR_LEVEL_TEST_FORM_ID) {
-        fajr_log('Ignored form id=' . (int) $form->id . ' (the admission form id is set to ' . (int) FAJR_LEVEL_TEST_FORM_ID . ')');
+    if (!in_array((int) $form->id, fajr_admission_form_ids(), true)) {
+        fajr_log('Ignored form id=' . (int) $form->id . ' (admission form ids: ' . implode(',', fajr_admission_form_ids()) . ')');
         return;
     }
 
@@ -201,7 +226,61 @@ function fajr_send_to_webhook($entryId, $formData, $form) {
     if ($status_code >= 200 && $status_code < 300) {
         // status: success / exists / skipped (On-site) / partial (شوف warnings)
         fajr_log("OK ({$status_code}): {$body}");
+        // fajr_create_wp_account (بعدها مباشرة) بياخد منه كود الطالب
+        $GLOBALS['fajr_registration_results'][(int) $entryId] = json_decode($body, true);
     } else {
         fajr_log("FAILED ({$status_code}): {$body}");
+    }
+}
+
+
+/**
+ * بعد إرسال الفورم: حساب ووردبريس للطالب بإيميله لو مش موجود، ورابط تعيين كلمة المرور على الإيميل.
+ * كود الطالب بيتحفظ على الحساب بس لو Odoo عمل الطالب دلوقتي (طالب جديد = كود خاص بيه أكيد). الطالب الموجود قبل كده
+ * بيتربط أول ما يفتح البوابة، والبوابة بترفض لو الإيميل على أكتر من طالب.
+ */
+function fajr_create_wp_account($entryId, $formData, $form) {
+    if (!FAJR_CREATE_WP_ACCOUNTS || !in_array((int) $form->id, fajr_admission_form_ids(), true)) {
+        return;
+    }
+    $map   = fajr_field_map();
+    $email = sanitize_email(fajr_get_field($formData, $map['email']));
+    if (!is_email($email)) {
+        return;
+    }
+    $user = get_user_by('email', $email);
+    if ($user) {
+        $user_id = (int) $user->ID; // عنده حساب: مابنبعتش حاجة
+    } else {
+        $login = sanitize_user($email, true);
+        for ($i = 2; username_exists($login); $i++) {
+            $login = sanitize_user($email, true) . '-' . $i;
+        }
+        $first = fajr_get_field($formData, $map['first_name']);
+        $last  = fajr_get_field($formData, $map['last_name']);
+        $user_id = wp_insert_user(array(
+            'user_login'   => $login,
+            'user_email'   => $email,
+            'user_pass'    => wp_generate_password(32, true, true), // مؤقتة ومحدش يعرفها: الطالب بيحط كلمته من الرابط
+            'first_name'   => $first,
+            'last_name'    => $last,
+            'display_name' => trim($first . ' ' . $last) !== '' ? trim($first . ' ' . $last) : $login,
+            'role'         => get_option('default_role', 'subscriber'),
+        ));
+        if (is_wp_error($user_id)) {
+            fajr_log('WordPress account NOT created for ' . fajr_mask_email($email) . ': ' . $user_id->get_error_code());
+            return;
+        }
+        wp_new_user_notification($user_id, null, 'user'); // رابط تعيين كلمة المرور
+        fajr_log('WordPress account created for ' . fajr_mask_email($email) . ' (user ' . (int) $user_id . ')');
+    }
+
+    $result = isset($GLOBALS['fajr_registration_results'][(int) $entryId]) ? $GLOBALS['fajr_registration_results'][(int) $entryId] : null;
+    $odoo   = (is_array($result) && isset($result['odoo']) && is_array($result['odoo'])) ? $result['odoo'] : array();
+    $code   = (!empty($odoo['success']) && empty($odoo['already_existed']) && !empty($odoo['student_code']))
+        ? sanitize_text_field((string) $odoo['student_code']) : '';
+    if ($code !== '' && fajr_student_code_of($user_id) === '') {
+        update_user_meta($user_id, FAJR_STUDENT_CODE_META, $code);
+        fajr_log('Student code saved on WordPress user ' . (int) $user_id);
     }
 }

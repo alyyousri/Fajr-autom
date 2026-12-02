@@ -20,7 +20,12 @@ from dotenv import load_dotenv
 from flask import Flask, Response, jsonify, request
 
 # ===== Odoo Integration =====
-from odoo_service import create_odoo_student, normalize_gender
+from odoo_service import (
+    create_odoo_student, find_students_for_portal, get_student_enrollments, get_student_invoices,
+    get_student_results, get_student_upcoming_fees, normalize_gender,
+)
+from payments_service import PaymentInputError, PaymentRecordError, parse_payment, record_payment
+from portal_tokens import verify_portal_token
 from reset_tokens import create_token, verify_token
 
 load_dotenv()
@@ -74,6 +79,10 @@ TEAM_COPY_EMAIL = (os.getenv("TEAM_COPY_EMAIL") or "").strip()
 PUBLIC_BASE_URL = (os.getenv("PUBLIC_BASE_URL") or os.getenv("RENDER_EXTERNAL_URL") or "").strip().rstrip("/")
 RESET_LINK_MINUTES = _int_env("RESET_LINK_MINUTES", "60")        # صلاحية الرابط
 RESET_COOLDOWN_MINUTES = _int_env("RESET_COOLDOWN_MINUTES", "10")  # أقل فترة بين إعادتي تعيين لنفس الإيميل
+
+# بوابة الطالب: سر مشترك بين ووردبريس والخدمة دي بس (مختلف عن WEBHOOK_SECRET).
+# ووردبريس بيوقّع بيه توكن قصير العمر فيه إيميل الطالب اللي عامل تسجيل دخول. لو فاضي البوابة مقفولة (503).
+PORTAL_SECRET = (os.getenv("PORTAL_SECRET") or "").strip()
 
 SENDER_EMAIL = "info@fajr.com"
 SENDER_NAME = "Fajr Online"
@@ -439,6 +448,8 @@ def _public_odoo(odoo_result):
         "success": bool(odoo_result.get("success")),
         "already_existed": bool(odoo_result.get("already_existed")),
         "odoo_student_id": odoo_result.get("odoo_student_id"),
+        # كود الطالب: ووردبريس بيحفظه على حساب الطالب الجديد (كل التعاملات بالكود)
+        "student_code": odoo_result.get("gr_no") or "",
     }
 
 
@@ -733,12 +744,6 @@ def webhook():
     return _response("success" if not warnings else "partial", warnings, user_id, odoo_result)
 
 
-if __name__ == '__main__':
-    # للتشغيل المحلي فقط - على السيرفر بيشتغل gunicorn
-    debug = os.getenv('FLASK_DEBUG', 'false').lower() == 'true'
-    app.run(debug=debug, host='127.0.0.1', port=int(os.getenv('PORT', 5003)))
-
-
 @app.route("/reset-password", methods=["GET", "POST"])
 def reset_password():
     """
@@ -817,3 +822,167 @@ def reset_password():
         "We have sent a new temporary password to the email address of your account. "
         'Then log in at <a href="https://learn.fajr.com">learn.fajr.com</a>.',
     )
+
+
+# =====================================================================
+# بوابة الطالب - المرحلة 1 (عرض فقط)
+# =====================================================================
+def _portal_json(payload, status=200):
+    response = jsonify(payload)
+    response.status_code = status
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+def _portal_courses(email):
+    """
+    كورسات Moodle بتاعة الطالب. بيرجع (courses, problem):
+    courses = لستة (فاضية لو مفيش حساب Moodle، زي طلاب الأون سايت)، problem = None | "unavailable" | "ambiguous"
+    """
+    try:
+        found = moodle_call("core_user_get_users", {
+            "criteria[0][key]": "email",
+            "criteria[0][value]": email,
+        })
+        matches = _exact_matches(found, email)
+        if len(matches) > 1:
+            return None, "ambiguous"
+        if not matches or matches[0].get("id") is None:
+            return [], None
+        enrolled = moodle_call("core_enrol_get_users_courses", {"userid": matches[0]["id"]})
+    except MoodleError as exc:
+        logger.error("Portal: Moodle lookup failed: %s", exc)
+        return None, "unavailable"
+
+    courses = []
+    for course in enrolled if isinstance(enrolled, list) else []:
+        if not isinstance(course, dict) or course.get("visible") in (0, False):
+            continue
+        progress = course.get("progress")
+        courses.append({
+            "id": course.get("id"),
+            "name": _s(course.get("fullname")) or _s(course.get("shortname")),
+            "progress": round(progress) if isinstance(progress, (int, float)) and not isinstance(progress, bool) else None,
+            "completed": bool(course.get("completed")),
+        })
+    return courses, None
+
+
+@app.route("/portal/me", methods=["GET"])
+def portal_me():
+    """
+    بيانات الطالب اللي عامل تسجيل دخول على ووردبريس. ووردبريس بيستدعيها من السيرفر (مش من المتصفح)
+    ومعاها X-Portal-Token. الطالب بيتحدد من الإيميل اللي في التوكن الموقّع فقط.
+    """
+    if not PORTAL_SECRET:
+        logger.error("PORTAL_SECRET is not configured - the student portal is disabled")
+        return _portal_json({"status": "error", "message": "server_not_configured"}, 503)
+    claims = verify_portal_token(PORTAL_SECRET, request.headers.get("X-Portal-Token", ""))
+    if claims is None or not EMAIL_RE.match(claims["e"]):
+        logger.warning("Portal: rejected an invalid or expired token (compare PORTAL_SECRET in WordPress and the server)")
+        return _portal_json({"status": "forbidden"}, 403)
+
+    email = claims["e"]
+    code = claims.get("c") or ""
+    unavailable = []
+
+    # الطالب بيتحدد بكود الطالب المحفوظ على حساب ووردبريس (لو موجود)، وإلا بالإيميل (أول دخول).
+    # ووردبريس بيحفظ الكود اللي بيرجع هنا، فمن تاني زيارة كل حاجة بالكود.
+    student = None
+    try:
+        students = find_students_for_portal(email, code=code) if code else []
+        if code and not students:
+            logger.warning("Portal: the student code saved in WordPress was not found in Odoo; falling back to the email")
+        if not students:
+            students = find_students_for_portal(email)
+    except Exception as exc:  # Odoo واقع أو مش مضبوط: بنعرض الباقي
+        logger.error("Portal: Odoo lookup failed (%s)", type(exc).__name__)
+        students = None
+        unavailable.append("odoo")
+    if students is not None and len(students) > 1:
+        logger.warning("Portal: %d Odoo students share the email %s", len(students), _mask_email(email))
+        return _portal_json({"status": "ambiguous"}, 409)
+    odoo_sections = {"enrollments": None, "results": None, "invoices": None, "upcoming_fees": None}
+    if students:
+        record = students[0]
+        student = {key: record[key] for key in ("name", "code", "category")}
+        loaders = {
+            "enrollments": lambda: get_student_enrollments(record["odoo_id"]),
+            "results": lambda: get_student_results(record["odoo_id"]),
+            "invoices": lambda: get_student_invoices(record["odoo_id"], record.get("partner_id")),
+            "upcoming_fees": lambda: get_student_upcoming_fees(record["odoo_id"]),
+        }
+        for name, load in loaders.items():
+            try:
+                odoo_sections[name] = load()
+            except Exception as exc:  # قسم واحد فشل: الباقي بيتعرض، والقسم ده null
+                logger.error("Portal: Odoo %s failed (%s)", name, type(exc).__name__)
+                if "odoo" not in unavailable:
+                    unavailable.append("odoo")
+    elif students is not None:
+        odoo_sections = {"enrollments": [], "results": [], "invoices": [], "upcoming_fees": []}
+
+    # Moodle مافيهوش كود الطالب: بندور بإيميل الطالب في Odoo (اللي اتعمل بيه حساب Moodle)، وإلا بإيميل ووردبريس
+    moodle_email = (students[0].get("email") if students else "") or email
+    courses, problem = _portal_courses(moodle_email)
+    if problem == "ambiguous":
+        logger.warning("Portal: several Moodle accounts share the email %s", _mask_email(email))
+        return _portal_json({"status": "ambiguous"}, 409)
+    if problem == "unavailable":
+        unavailable.append("moodle")
+
+    if students is None and problem == "unavailable":  # مفيش أي مصدر رد
+        return _portal_json({"status": "error", "message": "unavailable"}, 503)
+    if not unavailable and student is None and not courses:
+        logger.info("Portal: no Odoo student and no Moodle courses for %s", _mask_email(email))
+        return _portal_json({"status": "not_linked"}, 404)
+
+    logger.info("Portal: served %s (wp user %s)", _mask_email(email), claims["u"])
+    return _portal_json({
+        "status": "ok",
+        "student": student,
+        **odoo_sections,
+        "moodle_courses": courses,
+        "unavailable": unavailable,
+    })
+
+
+# =====================================================================
+# مدفوعات ووردبريس -> Odoo (مسودات للمحاسب)
+# =====================================================================
+@app.route("/payments/webhook", methods=["POST"])
+def payments_webhook():
+    """
+    ووردبريس (WooCommerce / Fluent Forms) بيبعت هنا بعد نجاح الدفع بـ Stripe، بنفس X-Webhook-Token بتاع /webhook.
+    بيتعمل في Odoo فاتورة + دفعة **مسودة** على الطالب بكود الطالب. نفس الطلب لو اتبعت تاني مابيتكررش.
+      200 recorded / already_recorded   400 بيانات غلط   422 مش هينفع يتسجل تلقائي (يتسجل يدويًا)   502 Odoo مش متاح (أعد لاحقًا)
+    """
+    if not WEBHOOK_SECRET:
+        logger.error("WEBHOOK_SECRET is not configured - rejecting payment")
+        return jsonify({"status": "error", "message": "server_not_configured"}), 503
+    if not _is_authorized():
+        logger.warning("Payments: rejected a request with a missing or invalid webhook token")
+        return jsonify({"status": "forbidden"}), 403
+    try:
+        payment = parse_payment(request.get_json(silent=True))
+    except PaymentInputError as exc:
+        logger.warning("Payments: invalid payload (%s)", exc)
+        return jsonify({"status": "error", "message": str(exc)}), 400
+    try:
+        result = record_payment(payment)
+    except PaymentRecordError as exc:
+        logger.error("Payments: %s NOT recorded in Odoo (%s): record it by hand", payment["origin"], exc)
+        return jsonify({"status": "rejected", "message": str(exc)}), 422
+    except Exception as exc:  # Odoo واقع أو بطيء: ووردبريس يعيد المحاولة
+        logger.error("Payments: Odoo failed for %s (%s)", payment["origin"], type(exc).__name__)
+        return jsonify({"status": "error", "message": "odoo_unavailable"}), 502
+    status = "already_recorded" if result["already_recorded"] else "recorded"
+    logger.info("Payments: %s %s (invoice %s, payment %s)%s", payment["origin"], status, result["invoice_id"],
+                result["payment_id"], f" warnings: {result['warnings']}" if result["warnings"] else "")
+    return jsonify({"status": status, **result}), 200
+
+
+if __name__ == '__main__':
+    # للتشغيل المحلي فقط - على السيرفر بيشتغل gunicorn
+    debug = os.getenv('FLASK_DEBUG', 'false').lower() == 'true'
+    app.run(debug=debug, host='127.0.0.1', port=int(os.getenv('PORT', 5003)))

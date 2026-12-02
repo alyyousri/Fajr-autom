@@ -51,6 +51,7 @@ Details of failures are in the server log, never in the response.
 ## Environment Variables
 Copy `.env.example` to `.env` and fill it. Required: `MOODLE_URL`, `MOODLE_TOKEN`, `BREVO_API_KEY`,
 `ODOO_URL`, `ODOO_DB`, `ODOO_USERNAME`, `ODOO_PASSWORD`, `WEBHOOK_SECRET`.
+`PORTAL_SECRET` is needed only for the student portal.
 Optional settings (course/group/branch IDs, date order, timeouts) are listed in `.env.example`.
 
 ### Team copy of student emails
@@ -81,6 +82,60 @@ Setup: `PUBLIC_BASE_URL` (the public address of this service, no trailing slash)
 must be allowed to call **`core_user_update_users`**: add it to the external service's function list.
 Limits: the used-link list and the cooldown live in memory (per worker), so a restart forgets them; the link still
 expires on its own.
+
+### Student portal (phase 1: read-only)
+
+A logged-in WordPress user sees their own data through the shortcode `[fajr_student_portal]`
+([`wordpress/portal-snippet.php`](wordpress/README.md#student-portal-snippet)). Design notes: [`docs/student-portal-plan.md`](docs/student-portal-plan.md).
+
+- WordPress holds no Odoo or Moodle credentials. On the server, it signs a token valid for 2 minutes with
+  `PORTAL_SECRET` (a different value from `WEBHOOK_SECRET`) containing the logged-in user's email, and calls
+  `GET /portal/me` with the header `X-Portal-Token`. The service identifies the student **only** from that token.
+- The response contains, from Odoo: the student (`op.student`: name, code, group), studies (`op.student.course` +
+  `op.batch`), results (`op.student.grade`: course, date, grade in %, passed / not passed / continuing, can move to the next
+  level; only grades whose result sheet `op.student.result` is confirmed, or that have none), posted invoices with the amount still due (`account.move`) and upcoming fees
+  (`op.student.fees.details` in draft); from Moodle: the visible courses with progress. On-site students usually have
+  no Moodle account: they get an empty course list. Each section is limited to 50 records.
+- `404 not_linked`: no Odoo student and no Moodle courses for that email. `409 ambiguous`: the email belongs to more than
+  one Odoo student or Moodle account, so nothing is shown. A source or section that fails is `null` and listed in
+  `unavailable`; the rest is still shown. Neither Odoo nor Moodle answering = `503`. Without `PORTAL_SECRET` the endpoint returns `503`.
+- The Moodle web-service user must be allowed to call **`core_enrol_get_users_courses`** (add it to the external
+  service's function list). Allowed since 2026-12-02.
+- `tools/inspect_systems.py` is a read-only check of both systems (model/field names, counts, payment provider states,
+  allowed Moodle functions; no student data). Run it with the service's environment variables:
+  `python -I tools/inspect_systems.py`.
+- **Student code**: Odoo identifies students by code. On the first portal visit the student is found by email and
+  WordPress saves the code on the account (`fajr_student_code` user meta, set only from the service's answer); after
+  that the token carries the code and the student is looked up by code. New students registering through the
+  admission form get a WordPress account automatically (`wordpress/wpcode-snippet.php`) with the code saved when Odoo
+  created them; existing students register on WordPress themselves. The `/webhook` response now includes
+  `odoo.student_code`.
+- **WordPress must prove the email belongs to the user**: the default WordPress registration does (the password is set
+  from a link emailed to that address). A registration form that lets users choose a password without confirming the
+  email would let anyone see another student's data.
+
+### Payments from WordPress → Odoo (phase 3, built and tried on staging, not live yet)
+
+Students pay on WordPress with Stripe (WooCommerce for books, Fluent Forms for registration). After a successful
+payment WordPress posts the order to `POST /payments/webhook` (header `X-Webhook-Token` = `WEBHOOK_SECRET`) and the
+service (`payments_service.py`) creates in Odoo, **as drafts for the accountant**: a customer invoice (`account.move`,
+`out_invoice`) and an `account.payment` in the Stripe journal linked to it. Nothing is posted automatically.
+
+- The student is found by the **student code** typed at checkout (exact match; unknown or duplicated code → `422`).
+- Books are matched by code (WooCommerce SKU = Odoo product *Internal Reference*); an unknown code becomes a line
+  without product and is flagged in the invoice note. Shipping, fees and discounts are sent as lines.
+- Company: the Stripe journal's company; the sales journal must be in the same company (`PAYMENT_*_JOURNAL_ID`).
+  The branch analytic account is the student's branch (`op.student.branch`) with the same code in that company.
+- The WordPress order number is stored in `invoice_origin` (`WC-1234`, `FF-77`), so sending the same order again
+  creates nothing new (and completes a missing payment).
+- Answers: `200 recorded/already_recorded`, `400` bad data, `422` cannot be recorded automatically (record by hand),
+  `502` Odoo unavailable (WordPress retries every 15 min, 5 times).
+- WordPress side: [`wordpress/payments-snippet.php`](wordpress/README.md#payments-snippet) (WooCommerce). Fluent Forms
+  is not wired yet.
+- In Odoo the accountant reviews the draft invoice, **posts the invoice first, then the payment** (posting the payment
+  reconciles it with the invoice). Tried end to end on the staging database (2026-12-02).
+- Every line gets an income account: the product's (or its category's); lines without a product take the sales
+  journal's default account, or for books the `كتب` category account (`PAYMENT_BOOKS_CATEGORY`).
 
 ### If Odoo is down or slow
 

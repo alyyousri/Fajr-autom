@@ -1,0 +1,132 @@
+"""
+اختبارات سنيبتات ووردبريس (PHP) الخاصة بحسابات الطلاب وكود الطالب، بدوال ووردبريس وهمية:
+- wpcode-snippet.php: إنشاء حساب ووردبريس بعد فورم التسجيل وحفظ الكود للطالب الجديد بس.
+- portal-snippet.php: حفظ الكود اللي الخدمة رجّعته أول ما الطالب يفتح البوابة.
+
+التشغيل من مجلد المشروع:
+    python -m unittest discover -s tests -v
+"""
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+# دوال ووردبريس الوهمية: المستخدمين والـ meta في $GLOBALS، وكل إيميل/إنشاء بيتسجل
+STUBS = r"""<?php
+$GLOBALS['users'] = array(); $GLOBALS['meta'] = array(); $GLOBALS['mails'] = array(); $GLOBALS['remote'] = null;
+function add_action() {} function add_shortcode() {}
+function sanitize_email($v) { return strtolower(trim($v)); }
+function is_email($v) { return (bool) filter_var($v, FILTER_VALIDATE_EMAIL); }
+function sanitize_text_field($v) { return trim(strip_tags((string) $v)); }
+function sanitize_user($v, $strict = false) { return preg_replace('/[^a-z0-9@._-]/i', '', $v); }
+function get_user_by($field, $value) {
+    foreach ($GLOBALS['users'] as $u) { if ($u->user_email === $value) return $u; }
+    return false;
+}
+function username_exists($login) {
+    foreach ($GLOBALS['users'] as $u) { if ($u->user_login === $login) return $u->ID; }
+    return false;
+}
+function wp_generate_password() { return 'x'; }
+function get_option($k, $d = false) { return $d; }
+function wp_insert_user($data) {
+    $u = (object) array('ID' => 100 + count($GLOBALS['users']), 'user_email' => $data['user_email'],
+                        'user_login' => $data['user_login'], 'role' => $data['role']);
+    $GLOBALS['users'][] = $u; return $u->ID;
+}
+function is_wp_error($v) { return false; }
+function wp_new_user_notification($id) { $GLOBALS['mails'][] = $id; }
+function get_user_meta($id, $key, $single) { return isset($GLOBALS['meta'][$id][$key]) ? $GLOBALS['meta'][$id][$key] : ''; }
+function update_user_meta($id, $key, $value) { $GLOBALS['meta'][$id][$key] = $value; }
+function wp_remote_get($url, $args) { $GLOBALS['sent_headers'] = $args['headers']; return $GLOBALS['remote']; }
+function wp_remote_retrieve_response_code($r) { return $r['code']; }
+function wp_remote_retrieve_body($r) { return $r['body']; }
+"""
+
+
+@unittest.skipUnless(shutil.which("php"), "php is not installed")
+class WordPressAccountTests(unittest.TestCase):
+    def run_php(self, body):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "case.php")
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write(STUBS + body + "\necho json_encode(array('users' => $GLOBALS['users'], "
+                             "'meta' => $GLOBALS['meta'], 'mails' => $GLOBALS['mails']));\n")
+            result = subprocess.run(["php", path], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        return json.loads(result.stdout.strip().splitlines()[-1])
+
+    def registration(self, odoo, existing_user=False, form_id=5):
+        snippet = os.path.join(ROOT, "wordpress", "wpcode-snippet.php")
+        setup = ""
+        if existing_user:
+            setup = ("$GLOBALS['users'][] = (object) array('ID' => 7, 'user_email' => 'sara@example.com', "
+                     "'user_login' => 'sara', 'role' => 'subscriber');\n")
+        return self.run_php(
+            f"require {snippet!r};\n{setup}"
+            f"$GLOBALS['fajr_registration_results'][55] = json_decode({json.dumps(json.dumps({'odoo': odoo}))}, true);\n"
+            f"fajr_create_wp_account(55, array('email' => 'Sara@Example.com', 'first_name' => 'Sara', "
+            f"'last_name' => 'Ali'), (object) array('id' => {form_id}));\n"
+        )
+
+    def test_new_student_gets_an_account_a_password_link_and_the_code(self):
+        out = self.registration({"success": True, "already_existed": False, "student_code": "FM-2026-ONL-000001"})
+        self.assertEqual(len(out["users"]), 1)
+        user = out["users"][0]
+        self.assertEqual(user["user_email"], "sara@example.com")
+        self.assertEqual(out["mails"], [user["ID"]])  # رابط تعيين كلمة المرور
+        self.assertEqual(out["meta"][str(user["ID"])]["fajr_student_code"], "FM-2026-ONL-000001")
+
+    def test_student_already_in_odoo_is_linked_later_by_the_portal(self):
+        out = self.registration({"success": True, "already_existed": True, "student_code": "FM-2005-NCR-001634"})
+        self.assertEqual(len(out["users"]), 1)
+        self.assertEqual(out["meta"], [])
+
+    def test_onsite_or_failed_odoo_still_creates_the_account_without_a_code(self):
+        for odoo in ({}, {"success": False, "student_code": ""}):
+            out = self.registration(odoo)
+            self.assertEqual(len(out["users"]), 1)
+            self.assertEqual(out["meta"], [])
+
+    def test_existing_wordpress_account_gets_no_new_account_or_email(self):
+        out = self.registration({"success": True, "already_existed": False, "student_code": "FM-2026-ONL-000001"},
+                                existing_user=True)
+        self.assertEqual(len(out["users"]), 1)
+        self.assertEqual(out["mails"], [])
+        self.assertEqual(out["meta"]["7"]["fajr_student_code"], "FM-2026-ONL-000001")
+
+    def test_other_forms_are_ignored(self):
+        out = self.registration({"success": True, "already_existed": False, "student_code": "X-1"}, form_id=8)
+        self.assertEqual(out["users"], [])
+
+    def portal_fetch(self, response, saved_code=""):
+        snippet = os.path.join(ROOT, "wordpress", "portal-snippet.php")
+        save = f"$GLOBALS['meta'][7]['fajr_student_code'] = {json.dumps(saved_code)};\n" if saved_code else ""
+        return self.run_php(
+            "class WP_User { public $ID = 7; public $user_email = 'sara@example.com'; }\n"
+            "define('FAJR_PORTAL_SECRET', 'portal-secret-0123456789abcdefghijklmnop');\n"
+            f"require {snippet!r};\n{save}"
+            f"$GLOBALS['remote'] = array('code' => {response[0]}, 'body' => {json.dumps(json.dumps(response[1]))});\n"
+            "fajr_portal_fetch(new WP_User());\n"
+        )
+
+    def test_portal_saves_the_code_found_by_email(self):
+        out = self.portal_fetch((200, {"status": "ok", "student": {"code": "FM-2005-NCR-001634"}}))
+        self.assertEqual(out["meta"]["7"]["fajr_student_code"], "FM-2005-NCR-001634")
+
+    def test_portal_saves_nothing_when_not_linked_or_ambiguous(self):
+        for response in ((404, {"status": "not_linked"}), (409, {"status": "ambiguous"}),
+                         (200, {"status": "ok", "student": None})):
+            self.assertEqual(self.portal_fetch(response)["meta"], [], response)
+
+    def test_portal_keeps_the_saved_code(self):
+        out = self.portal_fetch((200, {"status": "ok", "student": {"code": "FM-1"}}), saved_code="FM-1")
+        self.assertEqual(out["meta"]["7"]["fajr_student_code"], "FM-1")
+
+
+if __name__ == "__main__":
+    unittest.main()
