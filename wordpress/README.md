@@ -66,7 +66,17 @@ Logs: `[Fajr Portal] ...` lines, e.g. `FORBIDDEN (403)` when the two secrets dif
 
 ## Payments snippet
 
-`payments-snippet.php` is a **separate** WPCode PHP snippet for WooCommerce (books paid with Stripe):
+`payments-snippet.php` is a **separate** PHP snippet for payments made with Stripe on WordPress:
+WooCommerce (books) and the Fluent Forms fee payment form.
+
+**Fluent Forms (form 4, "Payment form")**: when an entry's payment becomes *paid* by Stripe, it is sent to Odoo as a
+draft invoice in the student-claims journal with two lines, *Studying fees - <Your Course>* and *Online payment fee*,
+plus a draft payment in the Stripe journal, for the student code in the `student_code` field. The result is added to
+the entry's logs (*Recorded in Odoo* / *NOT recorded in Odoo: record this payment by hand*). Settings:
+`FAJR_FF_PAYMENT_FORM_IDS` ('4'), `FAJR_FF_FEES_FIELD` (`custom-payment-amount`), `FAJR_FF_ONLINE_FEE_FIELD`
+(`custom-payment-amount_1`), `FAJR_FF_COURSE_FIELD` (`input_text`).
+
+**WooCommerce** (books):
 
 1. WPCode → Add New → PHP Snippet, paste `payments-snippet.php` without the first `<?php` line, activate.
    It uses `FAJR_WEBHOOK_SECRET` (already defined for the registration snippet, ideally in `wp-config.php`).
