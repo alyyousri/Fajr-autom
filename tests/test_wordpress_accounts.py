@@ -18,7 +18,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # دوال ووردبريس الوهمية: المستخدمين والـ meta في $GLOBALS، وكل إيميل/إنشاء بيتسجل
 STUBS = r"""<?php
 $GLOBALS['users'] = array(); $GLOBALS['meta'] = array(); $GLOBALS['mails'] = array(); $GLOBALS['remote'] = null;
-function add_action() {} function add_shortcode() {}
+function add_action() {} function add_shortcode() {} function add_filter() {}
+function is_user_logged_in() { return !empty($GLOBALS['logged_in']); }
+function get_current_user_id() { return empty($GLOBALS['logged_in']) ? 0 : 7; }
 function sanitize_email($v) { return strtolower(trim($v)); }
 function is_email($v) { return (bool) filter_var($v, FILTER_VALIDATE_EMAIL); }
 function sanitize_text_field($v) { return trim(strip_tags((string) $v)); }
@@ -126,6 +128,52 @@ class WordPressAccountTests(unittest.TestCase):
     def test_portal_keeps_the_saved_code(self):
         out = self.portal_fetch((200, {"status": "ok", "student": {"code": "FM-1"}}), saved_code="FM-1")
         self.assertEqual(out["meta"]["7"]["fajr_student_code"], "FM-1")
+
+    def fluent_forms(self, logged_in, saved_code):
+        snippet = os.path.join(ROOT, "wordpress", "portal-snippet.php")
+        setup = f"$GLOBALS['logged_in'] = {'true' if logged_in else 'false'};\n"
+        if saved_code:
+            setup += f"$GLOBALS['meta'][7]['fajr_student_code'] = {json.dumps(saved_code)};\n"
+        out = self.run_php(
+            f"require {snippet!r};\n{setup}"
+            "$GLOBALS['meta']['smartcode'] = $fajr_ff_value('', null);\n"
+            "$GLOBALS['meta']['submitted'] = $fajr_ff_enforce(array('student_code' => 'SOMEONE-ELSE', 'name' => 'x'), 5, array());\n"
+            "$GLOBALS['meta']['editor'] = $fajr_ff_smartcodes(array(array('shortcodes' => array())));\n"
+        )
+        return out["meta"]
+
+    def test_fluent_forms_fill_and_enforce_the_saved_code(self):
+        meta = self.fluent_forms(True, "FM-2005-NCR-001634")
+        self.assertEqual(meta["smartcode"], "FM-2005-NCR-001634")
+        self.assertEqual(meta["submitted"], {"student_code": "FM-2005-NCR-001634", "name": "x"})
+        self.assertIn("{fajr_student_code}", meta["editor"][0]["shortcodes"])
+
+    def test_fluent_forms_leave_the_typed_code_without_a_saved_one(self):
+        for logged_in in (False, True):
+            meta = self.fluent_forms(logged_in, "")
+            self.assertEqual(meta["smartcode"], "")
+            self.assertEqual(meta["submitted"]["student_code"], "SOMEONE-ELSE")
+
+    def test_dashboard_escapes_data_and_picks_the_avatar_by_gender(self):
+        snippet = os.path.join(ROOT, "wordpress", "portal-snippet.php")
+        out = self.run_php(
+            "function esc_html($s) { return htmlspecialchars((string) $s, ENT_QUOTES, 'UTF-8'); }\n"
+            "function esc_attr($s) { return esc_html($s); } function esc_url($s) { return esc_html($s); }\n"
+            "class WP_User { public $ID = 7; public $display_name = 'x'; }\n"
+            "function wp_get_current_user() { return new WP_User(); }\n"
+            f"require {snippet!r};\n"
+            "$d = array('status' => 'ok', 'student' => array('name' => '<script>x</script>', 'code' => 'C-1', 'gender' => 'female'),"
+            " 'results' => array(array('course' => 'L1', 'grade' => 90, 'result' => 'pass')), 'invoices' => array());\n"
+            "$GLOBALS['meta']['html'] = fajr_portal_dashboard($d);\n"
+            "$d['student']['gender'] = 'male'; $GLOBALS['meta']['male'] = fajr_portal_dashboard($d);\n"
+        )
+        html = out["meta"]["html"]
+        self.assertNotIn("<script>", html)
+        self.assertIn("&lt;script&gt;", html)
+        self.assertIn("M40 14c-12", html)          # الصورة الرمادية للبنت
+        self.assertNotIn("M40 14c-12", out["meta"]["male"])
+        self.assertIn("90%", html)
+        self.assertIn("Nothing due", html)
 
 
 if __name__ == "__main__":

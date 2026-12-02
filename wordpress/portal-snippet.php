@@ -23,6 +23,17 @@ if (!defined('FAJR_PORTAL_SECRET')) {
 if (!defined('FAJR_PORTAL_TOKEN_TTL')) {
     define('FAJR_PORTAL_TOKEN_TTL', 120);
 }
+// صور رمزية خاصة بيك (رابط الصورة من Media Library). لو فاضية بتتعرض صورة رمادية جاهزة حسب الجنس في Odoo
+if (!defined('FAJR_PORTAL_AVATAR_MALE')) {
+    define('FAJR_PORTAL_AVATAR_MALE', '');
+}
+if (!defined('FAJR_PORTAL_AVATAR_FEMALE')) {
+    define('FAJR_PORTAL_AVATAR_FEMALE', '');
+}
+// اتجاه الصفحة: 'ltr' للنصوص الإنجليزية، و 'rtl' لو ترجمت النصوص في fajr_portal_text() للعربي
+if (!defined('FAJR_PORTAL_DIR')) {
+    define('FAJR_PORTAL_DIR', 'ltr');
+}
 
 // كود الطالب المحفوظ على حساب ووردبريس. بيتحفظ من رد الخدمة بس (أول دخول للبوابة، أو عند التسجيل في الفورم)،
 // والطالب مايقدرش يغيّره. من بعدها البوابة والمدفوعات بتعرف الطالب بالكود ده.
@@ -88,6 +99,16 @@ function fajr_portal_text($key) {
         'fail'         => 'Not passed',
         'continuous'   => 'Continuing',
         'next_course'  => 'Can move to the next level',
+        'welcome'      => 'Welcome back',
+        'portal'       => 'Student portal',
+        'enrolled'     => 'Courses registered',
+        'online'       => 'Online courses',
+        'latest'       => 'Latest result',
+        'nothing_due'  => 'Nothing due',
+        'all_paid'     => 'All invoices are paid',
+        'no_upcoming'  => 'No upcoming fees.',
+        'not_started'  => 'Not started',
+        'help'         => 'Questions about your data? Contact us at info@fajr.com',
     );
     return isset($texts[$key]) ? $texts[$key] : $key;
 }
@@ -164,25 +185,112 @@ function fajr_portal_money($amount, $currency) {
     return trim(number_format((float) $amount, 2) . ' ' . $currency);
 }
 
-/** جدول بعنوان؛ كل القيم بتتعمل لها escape هنا */
-function fajr_portal_table($title_key, $empty_key, $header_keys, $rows) {
-    $out = '<h3>' . esc_html(fajr_portal_text($title_key)) . '</h3>';
-    if (empty($rows)) {
-        return $out . '<p>' . esc_html(fajr_portal_text($empty_key)) . '</p>';
+/** الألوان والتنسيق - كلها جوه .fjp عشان ماتأثرش على باقي الموقع. غيّر --fjp-accent للون الموقع */
+function fajr_portal_css() {
+    return '<style>
+.fjp{--fjp-accent:#252A51;--fjp-accent-soft:#EBECF2;--fjp-red:#BA343A;--fjp-text:#252A51;--fjp-muted:#6b6f86;
+--fjp-line:#e7e7f0;--fjp-card:#fff;--fjp-bg:#FCFCFC;--fjp-ok:#15803d;--fjp-ok-bg:#dcfce7;--fjp-bad:#b91c1c;--fjp-bad-bg:#fee2e2;
+--fjp-warn:#a16207;--fjp-warn-bg:#fef3c7;--fjp-info:#1d4ed8;--fjp-info-bg:#dbeafe;
+color:var(--fjp-text);background:var(--fjp-bg);border-radius:20px;padding:20px;max-width:1100px;margin:0 auto;
+font-family:Tajawal,sans-serif;font-size:15px;line-height:1.55;box-sizing:border-box}
+.fjp *{box-sizing:border-box}
+.fjp-hero{display:flex;align-items:center;gap:18px;flex-wrap:wrap;background:var(--fjp-accent);
+color:#fff;border-radius:20px;padding:24px 26px;margin-bottom:16px;border-bottom:4px solid var(--fjp-red)}
+.fjp-avatar{width:76px;height:76px;border-radius:50%;background:#e7e7f0;border:3px solid #fff;overflow:hidden;flex:none}
+.fjp-avatar img,.fjp-avatar svg{width:100%;height:100%;object-fit:cover;display:block}
+.fjp-hero small{display:block;opacity:.85;font-size:13px}
+.fjp-hero h2{margin:2px 0 8px;font-size:24px;line-height:1.25;color:#fff;font-weight:700}
+.fjp-chip{display:inline-block;background:rgba(255,255,255,.16);border-radius:999px;padding:3px 12px;font-size:13px;
+margin-block:2px;margin-inline-end:6px}
+.fjp-chip b{font-weight:600;unicode-bidi:isolate;direction:ltr}
+.fjp-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-bottom:16px}
+.fjp-tile{background:var(--fjp-card);border:1px solid var(--fjp-line);border-radius:20px;padding:16px 18px;
+border-top:4px solid var(--fjp-accent)}
+.fjp-tile span{display:block;color:var(--fjp-muted);font-size:13px}
+.fjp-tile strong{display:block;font-size:24px;margin-top:4px;line-height:1.2;font-weight:700}
+.fjp-tile em{display:block;font-style:normal;font-size:13px;color:var(--fjp-muted);margin-top:2px}
+.fjp-tile.is-bad{border-top-color:var(--fjp-red)} .fjp-tile.is-bad strong{color:var(--fjp-red)}
+.fjp-tile.is-ok{border-top-color:var(--fjp-ok)} .fjp-tile.is-ok strong{color:var(--fjp-ok)}
+.fjp-card{background:var(--fjp-card);border:1px solid var(--fjp-line);border-radius:20px;padding:20px 22px;margin-bottom:16px}
+.fjp-card h3{display:flex;align-items:center;gap:10px;margin:0 0 14px;font-size:19px;font-weight:700;color:var(--fjp-accent)}
+.fjp-card h3::before{content:"";width:4px;height:20px;border-radius:4px;background:var(--fjp-red);flex:none}
+.fjp-count{background:var(--fjp-accent-soft);color:var(--fjp-accent);border-radius:999px;padding:1px 10px;font-size:12px;font-weight:700}
+.fjp-empty{color:var(--fjp-muted);margin:0}
+.fjp-table{width:100%;border-collapse:collapse;font-size:14px;margin:0}
+.fjp-table th{text-align:start;color:var(--fjp-muted);font-weight:700;font-size:12px;text-transform:uppercase;letter-spacing:.03em;
+padding:9px 12px;border-bottom:0;background:var(--fjp-accent-soft)}
+.fjp-table th:first-child{border-start-start-radius:8px;border-end-start-radius:8px}
+.fjp-table th:last-child{border-start-end-radius:8px;border-end-end-radius:8px}
+.fjp-table td{padding:11px 12px;border-bottom:1px solid var(--fjp-line);vertical-align:top;background:none}
+.fjp-table tr:last-child td{border-bottom:0}
+.fjp-num{font-variant-numeric:tabular-nums;white-space:nowrap}
+.fjp-badge{display:inline-block;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:600;white-space:nowrap}
+.fjp-ok{background:var(--fjp-ok-bg);color:var(--fjp-ok)} .fjp-bad{background:var(--fjp-bad-bg);color:var(--fjp-bad)}
+.fjp-warn{background:var(--fjp-warn-bg);color:var(--fjp-warn)} .fjp-info{background:var(--fjp-info-bg);color:var(--fjp-info)}
+.fjp-note{display:block;color:var(--fjp-ok);font-size:12px;margin-top:3px}
+.fjp-courses{list-style:none;margin:0;padding:0;display:grid;gap:12px}
+.fjp-courses li{margin:0}
+.fjp-courses .fjp-row{display:flex;justify-content:space-between;gap:10px;font-size:14px;margin-bottom:6px}
+.fjp-bar{height:8px;border-radius:999px;background:var(--fjp-line);overflow:hidden}
+.fjp-bar i{display:block;height:100%;background:var(--fjp-red);border-radius:999px}
+.fjp-total{margin:12px 0 0;text-align:end;font-size:14px}
+.fjp-notice{background:var(--fjp-warn-bg);color:var(--fjp-warn);border-radius:10px;padding:10px 14px;margin-bottom:16px;font-size:14px}
+.fjp-msg{background:var(--fjp-card);border:1px solid var(--fjp-line);border-radius:20px;padding:30px;text-align:center}
+.fjp-msg a{display:inline-block;margin-top:8px;background:var(--fjp-red);color:#fff;border-radius:8px;padding:8px 22px;
+font-weight:700;text-decoration:none} .fjp-msg a:hover{background:#9c2131;color:#fff}
+.fjp-help{text-align:center;color:var(--fjp-muted);font-size:13px;margin:4px 0 0}
+@media (max-width:640px){
+.fjp{padding:12px;border-radius:0}
+.fjp-hero{padding:18px} .fjp-avatar{width:60px;height:60px}
+.fjp-table thead{display:none}
+.fjp-table tr{display:block;border-bottom:1px solid var(--fjp-line);padding:8px 0}
+.fjp-table tr:last-child{border-bottom:0}
+.fjp-table td{display:flex;justify-content:space-between;gap:12px;border:0;padding:4px 0;text-align:end}
+.fjp-table td::before{content:attr(data-label);color:var(--fjp-muted);font-size:12px;text-align:start;flex:none}
+.fjp-tiles{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.fjp-tile{padding:12px 14px} .fjp-tile strong{font-size:20px}
+}
+</style>';
+}
+
+function fajr_portal_badge($text, $tone) {
+    return '<span class="fjp-badge fjp-' . esc_attr($tone) . '">' . esc_html($text) . '</span>';
+}
+
+/** كارت فيه جدول. $rows: كل خلية HTML جاهز (اتعمله escape قبل كده) */
+function fajr_portal_card_table($title_key, $empty_key, $header_keys, $rows, $id = '') {
+    $out = '<section class="fjp-card"' . ($id ? ' id="' . esc_attr($id) . '"' : '') . '><h3>'
+        . esc_html(fajr_portal_text($title_key));
+    if (!empty($rows)) {
+        $out .= ' <span class="fjp-count">' . count($rows) . '</span>';
     }
-    $out .= '<table class="fajr-portal-' . esc_attr($title_key) . '"><thead><tr>';
+    $out .= '</h3>';
+    if (empty($rows)) {
+        return $out . '<p class="fjp-empty">' . esc_html(fajr_portal_text($empty_key)) . '</p></section>';
+    }
+    $out .= '<table class="fjp-table"><thead><tr>';
     foreach ($header_keys as $key) {
         $out .= '<th>' . esc_html(fajr_portal_text($key)) . '</th>';
     }
     $out .= '</tr></thead><tbody>';
     foreach ($rows as $row) {
         $out .= '<tr>';
-        foreach ($row as $cell) {
-            $out .= '<td>' . esc_html($cell) . '</td>';
+        foreach (array_values($row) as $i => $cell) {
+            $label = isset($header_keys[$i]) ? fajr_portal_text($header_keys[$i]) : '';
+            $out .= '<td data-label="' . esc_attr($label) . '"><div class="fjp-cell">' . $cell . '</div></td>';
         }
         $out .= '</tr>';
     }
-    return $out . '</tbody></table>';
+    return $out . '</tbody></table></section>';
+}
+
+function fajr_portal_wrap($inner) {
+    $dir = FAJR_PORTAL_DIR === 'rtl' ? 'rtl' : 'ltr';
+    return fajr_portal_css() . '<div class="fjp fajr-portal" dir="' . $dir . '">' . $inner . '</div>';
+}
+
+function fajr_portal_message($text, $link_html = '') {
+    return fajr_portal_wrap('<div class="fjp-msg"><p>' . esc_html($text) . $link_html . '</p></div>');
 }
 
 function fajr_portal_shortcode() {
@@ -191,114 +299,246 @@ function fajr_portal_shortcode() {
         define('DONOTCACHEPAGE', true);
     }
     if (!is_user_logged_in()) {
-        return '<div class="fajr-portal"><p>' . esc_html(fajr_portal_text('login')) . ' <a href="'
-            . esc_url(wp_login_url(get_permalink())) . '">' . esc_html(fajr_portal_text('login_link')) . '</a></p></div>';
+        return fajr_portal_message(fajr_portal_text('login') . ' ', '<a href="' . esc_url(wp_login_url(get_permalink()))
+            . '">' . esc_html(fajr_portal_text('login_link')) . '</a>');
     }
 
     $data = fajr_portal_fetch(wp_get_current_user());
     $status = $data['status'];
     if ($status === 'not_linked' || $status === 'ambiguous') {
-        return '<div class="fajr-portal"><p>' . esc_html(fajr_portal_text($status)) . '</p></div>';
+        return fajr_portal_message(fajr_portal_text($status));
     }
     if ($status !== 'ok') {
-        return '<div class="fajr-portal"><p>' . esc_html(fajr_portal_text('error')) . '</p></div>';
+        return fajr_portal_message(fajr_portal_text('error'));
     }
+    return fajr_portal_wrap(fajr_portal_dashboard($data));
+}
 
-    $out = '<div class="fajr-portal">';
+/** محتوى البوابة من رد الخدمة. كل قسم = null معناه مصدره ماردش، فمابنعرضهوش */
+function fajr_portal_dashboard($data) {
+    $out = '';
     if (!empty($data['unavailable'])) {
-        $out .= '<p class="fajr-portal-notice">' . esc_html(fajr_portal_text('partial')) . '</p>';
+        $out .= '<div class="fjp-notice">' . esc_html(fajr_portal_text('partial')) . '</div>';
+    }
+    $student = (!empty($data['student']) && is_array($data['student'])) ? $data['student'] : array();
+    $enrollments = (isset($data['enrollments']) && is_array($data['enrollments'])) ? $data['enrollments'] : null;
+    $results = (isset($data['results']) && is_array($data['results'])) ? $data['results'] : null;
+    $invoices = (isset($data['invoices']) && is_array($data['invoices'])) ? $data['invoices'] : null;
+    $upcoming = (isset($data['upcoming_fees']) && is_array($data['upcoming_fees'])) ? $data['upcoming_fees'] : null;
+    $courses = (isset($data['moodle_courses']) && is_array($data['moodle_courses'])) ? $data['moodle_courses'] : null;
+
+    // ===== الترحيب =====
+    $user = wp_get_current_user();
+    $name = fajr_portal_val($student, 'name') !== '' ? fajr_portal_val($student, 'name') : $user->display_name;
+    $out .= '<header class="fjp-hero"><div class="fjp-avatar" aria-hidden="true">'
+        . fajr_portal_avatar(fajr_portal_val($student, 'gender')) . '</div><div>'
+        . '<small>' . esc_html(fajr_portal_text('welcome')) . '</small><h2>' . esc_html($name) . '</h2>';
+    if (fajr_portal_val($student, 'code') !== '') {
+        $out .= '<span class="fjp-chip">' . esc_html(fajr_portal_text('code')) . ': <b>'
+            . esc_html(fajr_portal_val($student, 'code')) . '</b></span>';
+    }
+    if (fajr_portal_val($student, 'category') !== '') {
+        $out .= '<span class="fjp-chip">' . esc_html(fajr_portal_val($student, 'category')) . '</span>';
+    }
+    $out .= '</div></header>';
+
+    // ===== المبالغ المستحقة (لكل عملة) =====
+    $due_by_currency = array();
+    foreach ((array) $invoices as $inv) {
+        if (empty($inv['refund']) && isset($inv['due']) && is_numeric($inv['due']) && $inv['due'] > 0) {
+            $currency = fajr_portal_val($inv, 'currency');
+            $due_by_currency[$currency] = (isset($due_by_currency[$currency]) ? $due_by_currency[$currency] : 0) + $inv['due'];
+        }
     }
 
-    if (!empty($data['student']) && is_array($data['student'])) {
-        $student = $data['student'];
-        $rows = array();
-        foreach (array('name' => 'name', 'code' => 'code', 'category' => 'group') as $field => $label) {
-            if (!empty($student[$field])) {
-                $rows[] = array(fajr_portal_text($label), $student[$field]);
+    // ===== المربعات =====
+    $tiles = array();
+    if ($enrollments !== null) {
+        $tiles[] = array('', fajr_portal_text('enrolled'), (string) count($enrollments), '');
+    }
+    if ($courses !== null && count($courses) > 0) {
+        $tiles[] = array('', fajr_portal_text('online'), (string) count($courses), '');
+    }
+    if ($results !== null && count($results) > 0) {
+        $last = $results[0];
+        $grade = (isset($last['grade']) && is_numeric($last['grade'])) ? fajr_portal_percent($last['grade']) : '-';
+        $state = fajr_portal_val($last, 'result');
+        $tiles[] = array($state === 'fail' ? 'is-bad' : ($state === 'pass' ? 'is-ok' : ''), fajr_portal_text('latest'), $grade,
+            fajr_portal_val($last, 'course'));
+    }
+    if ($invoices !== null) {
+        if ($due_by_currency) {
+            $parts = array();
+            foreach ($due_by_currency as $currency => $amount) {
+                $parts[] = fajr_portal_money($amount, $currency);
             }
+            $tiles[] = array('is-bad', fajr_portal_text('total_due'), implode(' + ', $parts), '');
+        } else {
+            $tiles[] = array('is-ok', fajr_portal_text('total_due'), fajr_portal_text('nothing_due'), fajr_portal_text('all_paid'));
         }
-        $out .= '<h3>' . esc_html(fajr_portal_text('profile')) . '</h3><table class="fajr-portal-profile">';
-        foreach ($rows as $row) {
-            $out .= '<tr><th>' . esc_html($row[0]) . '</th><td>' . esc_html($row[1]) . '</td></tr>';
+    }
+    if ($tiles) {
+        $out .= '<div class="fjp-tiles">';
+        foreach ($tiles as $tile) {
+            $out .= '<div class="fjp-tile ' . esc_attr($tile[0]) . '"><span>' . esc_html($tile[1]) . '</span><strong class="fjp-num">'
+                . esc_html($tile[2]) . '</strong>' . ($tile[3] !== '' ? '<em>' . esc_html($tile[3]) . '</em>' : '') . '</div>';
         }
-        $out .= '</table>';
+        $out .= '</div>';
     }
 
-    // كل قسم = null معناه مصدره ماردش (مش "مفيش بيانات")، فمابنعرضش عنوانه أصلًا
-    if (isset($data['enrollments']) && is_array($data['enrollments'])) {
-        $rows = array();
-        foreach ($data['enrollments'] as $e) {
-            $dates = trim(fajr_portal_val($e, 'start_date') . ' - ' . fajr_portal_val($e, 'end_date'), ' -');
-            $rows[] = array(fajr_portal_val($e, 'course'), fajr_portal_val($e, 'batch'), $dates, fajr_portal_val($e, 'timing'));
-        }
-        $out .= fajr_portal_table('studies', 'no_studies', array('course', 'batch', 'dates', 'timing'), $rows);
-    }
-
-    if (isset($data['results']) && is_array($data['results'])) {
-        $rows = array();
-        foreach ($data['results'] as $r) {
-            $result = fajr_portal_val($r, 'result');
-            if ($result !== '') {
-                $result = fajr_portal_text($result);
-                if (!empty($r['next_course'])) {
-                    $result .= ' - ' . fajr_portal_text('next_course');
-                }
+    // ===== كورسات الأون لاين (Moodle) =====
+    if ($courses !== null && count($courses) > 0) {
+        $out .= '<section class="fjp-card" id="fjp-courses"><h3>' . esc_html(fajr_portal_text('courses'))
+            . ' <span class="fjp-count">' . count($courses) . '</span></h3><ul class="fjp-courses">';
+        foreach ($courses as $course) {
+            $progress = (isset($course['progress']) && is_numeric($course['progress'])) ? max(0, min(100, (int) $course['progress'])) : null;
+            if (!empty($course['completed'])) {
+                $right = fajr_portal_badge(fajr_portal_text('completed'), 'ok');
+                $progress = 100;
+            } elseif ($progress !== null) {
+                $right = '<span class="fjp-num">' . $progress . '%</span>';
+            } else {
+                $right = '<span class="fjp-empty">' . esc_html(fajr_portal_text('not_started')) . '</span>';
             }
-            $grade = (isset($r['grade']) && is_numeric($r['grade'])) ? rtrim(rtrim(number_format((float) $r['grade'], 2), '0'), '.') . '%' : '';
-            $rows[] = array(fajr_portal_val($r, 'course'), fajr_portal_val($r, 'date'), $grade, $result);
+            $out .= '<li><div class="fjp-row"><span>' . esc_html(fajr_portal_val($course, 'name')) . '</span>' . $right . '</div>'
+                . '<div class="fjp-bar"><i style="width:' . (int) $progress . '%"></i></div></li>';
         }
-        $out .= fajr_portal_table('results', 'no_results', array('course', 'date', 'grade', 'result'), $rows);
+        $out .= '</ul></section>';
     }
 
-    if (isset($data['invoices']) && is_array($data['invoices'])) {
+    // ===== الدراسة =====
+    if ($enrollments !== null) {
         $rows = array();
-        $due_by_currency = array();
-        foreach ($data['invoices'] as $inv) {
+        foreach ($enrollments as $e) {
+            $dates = trim(fajr_portal_val($e, 'start_date') . ' → ' . fajr_portal_val($e, 'end_date'), ' →');
+            $rows[] = array(
+                '<strong>' . esc_html(fajr_portal_val($e, 'course')) . '</strong>',
+                esc_html(fajr_portal_val($e, 'batch')),
+                '<span class="fjp-num">' . esc_html($dates) . '</span>',
+                esc_html(fajr_portal_val($e, 'timing')),
+            );
+        }
+        $out .= fajr_portal_card_table('studies', 'no_studies', array('course', 'batch', 'dates', 'timing'), $rows, 'fjp-studies');
+    }
+
+    // ===== النتائج =====
+    if ($results !== null) {
+        $tones = array('pass' => 'ok', 'fail' => 'bad', 'continuous' => 'warn');
+        $rows = array();
+        foreach ($results as $r) {
+            $state = fajr_portal_val($r, 'result');
+            $cell = isset($tones[$state]) ? fajr_portal_badge(fajr_portal_text($state), $tones[$state]) : '';
+            if (!empty($r['next_course'])) {
+                $cell .= '<span class="fjp-note">' . esc_html(fajr_portal_text('next_course')) . '</span>';
+            }
+            $rows[] = array(
+                '<strong>' . esc_html(fajr_portal_val($r, 'course')) . '</strong>',
+                '<span class="fjp-num">' . esc_html(fajr_portal_val($r, 'date')) . '</span>',
+                '<span class="fjp-num">' . esc_html((isset($r['grade']) && is_numeric($r['grade'])) ? fajr_portal_percent($r['grade']) : '') . '</span>',
+                $cell,
+            );
+        }
+        $out .= fajr_portal_card_table('results', 'no_results', array('course', 'date', 'grade', 'result'), $rows, 'fjp-results');
+    }
+
+    // ===== الفواتير =====
+    if ($invoices !== null) {
+        $tones = array('paid' => 'ok', 'in_payment' => 'info', 'not_paid' => 'bad', 'refund' => 'info');
+        $rows = array();
+        foreach ($invoices as $inv) {
             $currency = fajr_portal_val($inv, 'currency');
             $state = !empty($inv['refund']) ? 'refund' : fajr_portal_val($inv, 'payment_state');
             $rows[] = array(
-                fajr_portal_val($inv, 'number'),
-                fajr_portal_val($inv, 'date'),
-                fajr_portal_money(isset($inv['total']) ? $inv['total'] : null, $currency),
-                fajr_portal_money(isset($inv['due']) ? $inv['due'] : null, $currency),
-                $state !== '' ? fajr_portal_text($state) : '',
+                '<span class="fjp-num">' . esc_html(fajr_portal_val($inv, 'number')) . '</span>',
+                '<span class="fjp-num">' . esc_html(fajr_portal_val($inv, 'date')) . '</span>',
+                '<span class="fjp-num">' . esc_html(fajr_portal_money(isset($inv['total']) ? $inv['total'] : null, $currency)) . '</span>',
+                '<span class="fjp-num">' . esc_html(fajr_portal_money(isset($inv['due']) ? $inv['due'] : null, $currency)) . '</span>',
+                isset($tones[$state]) ? fajr_portal_badge(fajr_portal_text($state), $tones[$state]) : esc_html($state),
             );
-            if (empty($inv['refund']) && isset($inv['due']) && is_numeric($inv['due']) && $inv['due'] > 0) {
-                $due_by_currency[$currency] = (isset($due_by_currency[$currency]) ? $due_by_currency[$currency] : 0) + $inv['due'];
-            }
         }
-        $out .= fajr_portal_table('invoices', 'no_invoices', array('number', 'date', 'total', 'due', 'state'), $rows);
-        foreach ($due_by_currency as $currency => $amount) {
-            $out .= '<p class="fajr-portal-total"><strong>' . esc_html(fajr_portal_text('total_due')) . ':</strong> '
-                . esc_html(fajr_portal_money($amount, $currency)) . '</p>';
-        }
+        $out .= fajr_portal_card_table('invoices', 'no_invoices', array('number', 'date', 'total', 'due', 'state'), $rows, 'fjp-invoices');
     }
 
-    if (!empty($data['upcoming_fees']) && is_array($data['upcoming_fees'])) {
+    // ===== مصروفات قادمة =====
+    if ($upcoming !== null && count($upcoming) > 0) {
         $rows = array();
-        foreach ($data['upcoming_fees'] as $fee) {
+        foreach ($upcoming as $fee) {
+            $when = fajr_portal_val($fee, 'due_date') !== '' ? fajr_portal_val($fee, 'due_date') : fajr_portal_val($fee, 'date');
             $rows[] = array(
-                fajr_portal_val($fee, 'item'),
-                fajr_portal_money(isset($fee['amount']) ? $fee['amount'] : null, ''),
-                fajr_portal_val($fee, 'due_date') !== '' ? fajr_portal_val($fee, 'due_date') : fajr_portal_val($fee, 'date'),
+                esc_html(fajr_portal_val($fee, 'item')),
+                '<span class="fjp-num">' . esc_html(fajr_portal_money(isset($fee['amount']) ? $fee['amount'] : null, '')) . '</span>',
+                '<span class="fjp-num">' . esc_html($when) . '</span>',
             );
         }
-        $out .= fajr_portal_table('upcoming', 'no_invoices', array('item', 'amount', 'due_date'), $rows);
+        $out .= fajr_portal_card_table('upcoming', 'no_upcoming', array('item', 'amount', 'due_date'), $rows, 'fjp-upcoming');
     }
 
-    // طلاب الأون سايت غالبًا مالهمش حساب Moodle: مابنعرضش القسم لو فاضي
-    if (!empty($data['moodle_courses']) && is_array($data['moodle_courses'])) {
-        $out .= '<h3>' . esc_html(fajr_portal_text('courses')) . '</h3><ul class="fajr-portal-courses">';
-        foreach ($data['moodle_courses'] as $course) {
-            $line = esc_html(fajr_portal_val($course, 'name'));
-            if (!empty($course['completed'])) {
-                $line .= ' - ' . esc_html(fajr_portal_text('completed'));
-            } elseif (isset($course['progress']) && is_numeric($course['progress'])) {
-                $line .= ' - ' . esc_html(fajr_portal_text('progress')) . ': ' . (int) $course['progress'] . '%';
-            }
-            $out .= '<li>' . $line . '</li>';
-        }
-        $out .= '</ul>';
-    }
-    return $out . '</div>';
+    return $out . '<p class="fjp-help">' . esc_html(fajr_portal_text('help')) . '</p>';
 }
+
+/** صورة رمزية رمادية حسب الجنس: صورتك من FAJR_PORTAL_AVATAR_* لو موجودة، وإلا رسمة SVG جاهزة */
+function fajr_portal_avatar($gender) {
+    $url = $gender === 'female' ? FAJR_PORTAL_AVATAR_FEMALE : ($gender === 'male' ? FAJR_PORTAL_AVATAR_MALE : '');
+    if ($url !== '') {
+        return '<img src="' . esc_url($url) . '" alt="">';
+    }
+    $bg = '<svg viewBox="0 0 80 80" xmlns="http://www.w3.org/2000/svg"><rect width="80" height="80" fill="#e7e7f0"/>';
+    if ($gender === 'female') {
+        // شعر طويل حوالين الوش
+        return $bg . '<path d="M40 14c-12 0-19 9-19 21 0 9 2 17-3 26h44c-5-9-3-17-3-26 0-12-7-21-19-21z" fill="#7d8296"/>'
+            . '<circle cx="40" cy="33" r="12" fill="#a3a7b7"/>'
+            . '<path d="M14 80c2-15 13-22 26-22s24 7 26 22z" fill="#a3a7b7"/></svg>';
+    }
+    if ($gender === 'male') {
+        return $bg . '<circle cx="40" cy="31" r="13" fill="#a3a7b7"/>'
+            . '<path d="M27 28c0-9 6-15 13-15s13 6 13 15c-3-5-8-7-13-7s-10 2-13 7z" fill="#7d8296"/>'
+            . '<path d="M12 80c2-16 14-24 28-24s26 8 28 24z" fill="#a3a7b7"/></svg>';
+    }
+    return $bg . '<circle cx="40" cy="31" r="13" fill="#a3a7b7"/><path d="M12 80c2-16 14-24 28-24s26 8 28 24z" fill="#a3a7b7"/></svg>';
+}
+
+function fajr_portal_percent($value) {
+    return rtrim(rtrim(number_format((float) $value, 2), '0'), '.') . '%';
+}
+
+
+// =====================================================================
+// كود الطالب في فورمات Fluent Forms
+// =====================================================================
+// 1) SmartCode {fajr_student_code}: حطه في Default Value لأي حقل نصي، فيتملى تلقائي بكود الطالب اللي عامل دخول.
+// 2) أي حقل اسمه (Name Attribute) = student_code: عند الإرسال بيتكتب فوقه الكود المحفوظ على الحساب،
+//    فالطالب اللي عامل دخول مايقدرش يبعت كود طالب تاني حتى لو غيّر الخانة. اللي مش عامل دخول بيكتبه بنفسه.
+if (!defined('FAJR_STUDENT_CODE_FIELD')) {
+    define('FAJR_STUDENT_CODE_FIELD', 'student_code');
+}
+
+function fajr_ff_current_code() {
+    return is_user_logged_in() ? fajr_student_code_of(get_current_user_id()) : '';
+}
+
+// يظهر في قائمة الـ SmartCodes في محرر الفورم
+$fajr_ff_smartcodes = function ($groups) {
+    if (is_array($groups) && isset($groups[0]['shortcodes']) && is_array($groups[0]['shortcodes'])) {
+        $groups[0]['shortcodes']['{fajr_student_code}'] = 'Fajr student code';
+    }
+    return $groups;
+};
+add_filter('fluentform/editor_shortcodes', $fajr_ff_smartcodes);
+add_filter('fluentform_editor_shortcodes', $fajr_ff_smartcodes); // إصدارات Fluent Forms القديمة
+
+$fajr_ff_value = function ($value = '', $form = null) {
+    return fajr_ff_current_code();
+};
+add_filter('fluentform/editor_shortcode_callback_fajr_student_code', $fajr_ff_value, 10, 2);
+add_filter('fluentform_editor_shortcode_callback_fajr_student_code', $fajr_ff_value, 10, 2);
+
+// عند الإرسال: الكود المحفوظ هو اللي بيتسجل
+$fajr_ff_enforce = function ($formData, $formId = null, $inputConfigs = null) {
+    $code = fajr_ff_current_code();
+    if ($code !== '' && is_array($formData) && array_key_exists(FAJR_STUDENT_CODE_FIELD, $formData)) {
+        $formData[FAJR_STUDENT_CODE_FIELD] = $code;
+    }
+    return $formData;
+};
+add_filter('fluentform/insert_response_data', $fajr_ff_enforce, 10, 3);
+add_filter('fluentform_insert_response_data', $fajr_ff_enforce, 10, 3);

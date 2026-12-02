@@ -366,7 +366,7 @@ def find_students_for_portal(email, code=None):
         ODOO_DB, uid, ODOO_PASSWORD,
         "op.student", "search_read",
         [domain],
-        {"fields": ["id", "name", "email", "category_id", "partner_id", STUDENT_CODE_FIELD], "limit": 5},
+        {"fields": ["id", "name", "email", "category_id", "partner_id", "gender", STUDENT_CODE_FIELD], "limit": 5},
     )
     students = []
     for row in rows:
@@ -385,6 +385,8 @@ def find_students_for_portal(email, code=None):
             "code": row.get(STUDENT_CODE_FIELD) or "",
             "category": _m2o_name(category),
             "email": row_email,
+            # m/f في op.student -> male/female (للصورة الرمزية في البوابة)
+            "gender": {"m": "male", "f": "female"}.get(row.get("gender")),
         })
     return students
 

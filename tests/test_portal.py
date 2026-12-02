@@ -24,7 +24,8 @@ import portal_tokens as P  # noqa: E402
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SECRET = "portal-secret-0123456789abcdefghijklmnop"
 EMAIL = "student@example.com"
-STUDENT = {"odoo_id": 7, "partner_id": 70, "name": "Sara Ali", "code": "FM-2005-NCR-001634", "category": "Online Group"}
+STUDENT = {"odoo_id": 7, "partner_id": 70, "name": "Sara Ali", "code": "FM-2005-NCR-001634", "category": "Online Group",
+           "gender": "female"}
 ENROLLMENTS = [{"course": "Arabic Level 1", "batch": "G-101", "start_date": "2026-10-01", "end_date": "2026-12-01",
                 "study_type": "group", "timing": "9:00 - 11:00"}]
 INVOICES = [{"number": "INV/2026/0001", "refund": False, "date": "2026-10-01", "due_date": "2026-10-15",
@@ -79,7 +80,7 @@ class PortalTokenTests(unittest.TestCase):
     def test_token_signed_by_the_wordpress_snippet_is_accepted(self):
         snippet = os.path.join(ROOT, "wordpress", "portal-snippet.php")
         script = (
-            "<?php function add_shortcode($a, $b) {}\n"
+            "<?php function add_shortcode($a, $b) {} function add_filter() {}\n"
             f"require {snippet!r};\n"
             "echo fajr_portal_token($argv[1], $argv[2], 12, 120), \"\\n\", fajr_portal_token($argv[1], $argv[2], 12, 120, null, 'FM-2005-NCR-001634');\n"
         )
@@ -129,7 +130,8 @@ class PortalEndpointTests(WebhookTestCase):
         self.assertEqual(response.headers["Cache-Control"], "no-store")
         data = response.get_json()
         self.assertEqual(data["status"], "ok")
-        self.assertEqual(data["student"], {"name": "Sara Ali", "code": "FM-2005-NCR-001634", "category": "Online Group"})
+        self.assertEqual(data["student"], {"name": "Sara Ali", "code": "FM-2005-NCR-001634", "category": "Online Group",
+                                           "gender": "female"})
         self.assertEqual(data["enrollments"], ENROLLMENTS)
         self.assertEqual(data["invoices"], INVOICES)
         self.assertEqual(data["upcoming_fees"], FEES)
@@ -287,12 +289,12 @@ class OdooPortalLookupTests(unittest.TestCase):
     def test_exact_case_insensitive_match_without_wildcards(self):
         self.models.execute_kw.return_value = [
             {"id": 7, "name": "Sara", "email": "Sara_Ali@Example.com", "category_id": [40, "Online Group"],
-             O.STUDENT_CODE_FIELD: "FM-1"},
+             "gender": "f", O.STUDENT_CODE_FIELD: "FM-1"},
             {"id": 9, "name": "Other", "email": "saraxali@example.com", "category_id": False, O.STUDENT_CODE_FIELD: False},
         ]
         result = O.find_students_for_portal(" sara_ali@example.com ")
         self.assertEqual(result, [{"odoo_id": 7, "partner_id": None, "name": "Sara", "code": "FM-1", "category": "Online Group",
-                                   "email": "sara_ali@example.com"}])
+                                   "email": "sara_ali@example.com", "gender": "female"}])
         domain = self.models.execute_kw.call_args[0][5][0]
         self.assertEqual(domain, [["email", "=ilike", "sara\\_ali@example.com"]])
 
