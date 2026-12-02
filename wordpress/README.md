@@ -116,6 +116,18 @@ After a Stripe payment the order gets a note: *Recorded in Odoo as a draft (invo
 - Grades: Odoo grades are mostly between 100 and 200 (not out of 100), so they are shown as plain numbers. Set the
   maximum to show `155.5 / 200`: `define('FAJR_PORTAL_GRADE_MAX', 200);`.
 
+## "Student Portal" button and login
+
+- `[fajr_portal_button]` shows a "Student Portal" button in the site's style (`[fajr_portal_button label="…"]` for
+  another text). Or add a normal button/menu link to the portal page (e.g. Blocksy header builder → *Button*).
+- A visitor who is not logged in and opens the portal page is sent to the WordPress login screen, which shows a
+  *Student Portal* note and a *Create an account* link (only when *Anyone can register* is on). After logging in they
+  come back to the portal.
+- Students (users who cannot edit posts) who log in from the login screen land on the portal instead of the admin
+  profile page, also after setting their password from the registration email. Staff are not affected.
+- The portal page is found automatically (the published page containing `[fajr_student_portal]`); to force it:
+  `define('FAJR_PORTAL_PAGE_URL', 'https://fajr.com/…/');`.
+
 ## Student code in Fluent Forms
 
 The portal snippet also adds, for any Fluent Forms form:
