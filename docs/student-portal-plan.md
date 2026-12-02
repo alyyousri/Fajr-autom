@@ -86,7 +86,8 @@ recorded in Odoo against their student number.
   `core_course_get_courses`, `core_enrol_get_users_courses`, `core_group_add_group_members`,
   `core_group_get_course_groups`, `core_user_create_users`, `core_user_get_users`, `core_webservice_get_site_info`,
   `enrol_manual_enrol_users`.
-- **Missing: `core_user_update_users`** (answers `webservice_access_exception`): the password reset needs it.
+- `core_user_update_users` was missing (password reset broken since 17 Nov); the owner added it the same day →
+  10 functions, and every Moodle function the service calls is allowed (checked without changing any account).
 - End-to-end test of `/portal/me` (production Odoo + Moodle, 5 recent online students, only counts printed): all
   `200 ok`, Moodle courses shown (0–13 per student), results 1–14, nothing `unavailable`.
 
@@ -164,9 +165,7 @@ the rest is still shown. Up to 50 records per section.
   registration gave up after 3 retries (log: `Odoo retry GAVE UP`): that student must be added to Odoo by hand.
 
 ## Next steps
-1. Moodle admin: add **`core_user_update_users`** to the token's external service – it is missing, so the password
-   reset (live since 17 Nov) fails in Moodle. Later `gradereport_overview_get_course_grades` if online grades should
-   come from Moodle.
+1. Moodle: nothing required now. Later `gradereport_overview_get_course_grades` if online grades should come from Moodle.
 2. Deploy: set `PORTAL_SECRET` on Render and `FAJR_PORTAL_SECRET` in `wp-config.php`; add the shortcode page.
 3. Phase 3: see "Still to decide / do" above (staging test first, then Fluent Forms).
 
