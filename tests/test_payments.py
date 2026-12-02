@@ -42,7 +42,8 @@ class FakeOdoo:
             80: {"id": 80, "type": "bank", "company_id": [COMPANY, "NCR"]},
         }
         self.branches = {253: {"id": 253, "code": "BR03", "company_id": [5, "Other company"]}}
-        self.products = [{"id": 501, "default_code": "101"}]
+        self.products = [{"id": 501, "default_code": "101", "property_account_income_id": False, "categ_id": [12, "كتب"]}]
+        self.journal_accounts = {9: False, 1: [40101, "40101 ايرادات التدريس"]}
 
     def execute_kw(self, db, uid, password, model, method, args, kwargs=None):
         key = (model, method)
@@ -52,7 +53,15 @@ class FakeOdoo:
             assert args[0] == [[O.STUDENT_CODE_FIELD, "=", ORDER["student_code"]]], args
             return list(self.students)
         if key == ("account.journal", "read"):
+            if kwargs.get("fields") == ["default_credit_account_id"]:
+                return [{"id": i, "default_credit_account_id": self.journal_accounts.get(i, False)} for i in args[0]]
             return [self.journals[i] for i in args[0] if i in self.journals]
+        if key == ("product.category", "search_read"):
+            assert args[0] == [["name", "=", "كتب"]] and kwargs["context"]["force_company"] == COMPANY
+            return [{"id": 12, "property_account_income_categ_id": [40601, "40601 ايرادات كتب"]}]
+        if key == ("product.category", "read"):
+            assert kwargs["context"]["force_company"] == COMPANY
+            return [{"id": 12, "property_account_income_categ_id": [40601, "40601 ايرادات كتب"]}]
         if key == ("res.currency", "search_read"):
             return [{"id": 74}] if args[0][0][2] in ("EGP", "USD") else []
         if key == ("account.analytic.account", "read"):
@@ -104,8 +113,10 @@ class RecordPaymentTests(unittest.TestCase):
         self.assertEqual(invoice["analytic_account_id"], 1)  # فرع الطالب بنفس الكود جوه شركة الفاتورة
         lines = [vals for _, _, vals in invoice["invoice_line_ids"]]
         self.assertEqual(lines[0], {"name": "Arabic Book 1", "quantity": 2.0, "price_unit": 150.0, "product_id": 501,
-                                    "analytic_account_id": 1})
+                                    "account_id": 40601, "analytic_account_id": 1})
+        # الشحن من غير منتج: دفتر الكتب مالوش حساب افتراضي، فبياخد حساب إيراد الكتب
         self.assertNotIn("product_id", lines[1])
+        self.assertEqual(lines[1]["account_id"], 40601)
         [payment] = self.odoo.created_of("account.payment")
         self.assertEqual((payment["amount"], payment["journal_id"], payment["partner_id"]), (350.0, 80, 70))
         self.assertEqual(payment["invoice_ids"], [(6, 0, [result["invoice_id"]])])
@@ -163,11 +174,22 @@ class RecordPaymentTests(unittest.TestCase):
         [invoice] = self.odoo.created_of("account.move")
         self.assertIn("product_code_not_found:999", invoice["narration"])
         self.assertNotIn("product_id", invoice["invoice_line_ids"][0][2])
+        self.assertEqual(invoice["invoice_line_ids"][0][2]["account_id"], 40601)  # حساب فئة الكتب
 
     def test_registration_goes_to_the_student_claims_journal(self):
-        self.record(source="fluentforms", kind="", order_id="77")
+        self.record(source="fluentforms", kind="", order_id="77",
+                    lines=[{"code": "", "name": "Registration", "quantity": 1, "unit_price": 350}])
         [invoice] = self.odoo.created_of("account.move")
         self.assertEqual((invoice["journal_id"], invoice["invoice_origin"]), (1, "FF-77"))
+        self.assertEqual(invoice["invoice_line_ids"][0][2]["account_id"], 40101)  # حساب الدفتر الافتراضي
+
+    def test_line_without_any_income_account_is_rejected(self):
+        self.odoo.journal_accounts[1] = False
+        with self.assertRaises(PS.PaymentRecordError) as ctx:
+            self.record(source="fluentforms", kind="registration", order_id="78",
+                        lines=[{"code": "", "name": "Registration", "quantity": 1, "unit_price": 350}])
+        self.assertEqual(str(ctx.exception), "no_income_account")
+        self.assertEqual(self.odoo.created, [])
 
 
 class ParsePaymentTests(unittest.TestCase):

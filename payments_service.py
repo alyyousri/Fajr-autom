@@ -35,6 +35,8 @@ SALE_JOURNALS = {
     "books": _int_env("PAYMENT_BOOKS_JOURNAL_ID", "9"),                 # مبيعات الكتب
     "registration": _int_env("PAYMENT_REGISTRATION_JOURNAL_ID", "1"),   # مطالبات الطلاب
 }
+# فئة الكتب في Odoo: حساب إيرادها بيتستخدم للسطور اللي من غير منتج لو دفتر الكتب مالوش حساب افتراضي
+BOOKS_CATEGORY = os.getenv("PAYMENT_BOOKS_CATEGORY", "كتب").strip() or "كتب"
 # بادئة رقم الطلب في invoice_origin حسب المصدر
 SOURCES = {"woocommerce": "WC", "fluentforms": "FF"}
 KINDS = tuple(SALE_JOURNALS)
@@ -248,21 +250,49 @@ def _create_invoice(models, uid, payment, student, partner_id, journal_id, compa
     analytic_id = _branch_analytic(models, uid, student, company_id, warnings)
 
     codes = sorted({line["code"] for line in payment["lines"] if line["code"]})
-    products = {}
+    company_ctx = {"force_company": company_id, "allowed_company_ids": [company_id]}
+    products = {}  # code -> (product id, income account id)
     if codes:
-        for product in _call(models, uid, "product.product", "search_read",
-                             [[["default_code", "in", codes], ["company_id", "in", [company_id, False]]]],
-                             {"fields": ["id", "default_code"]}):
-            products.setdefault(product["default_code"], product["id"])
+        found = _call(models, uid, "product.product", "search_read",
+                      [[["default_code", "in", codes], ["company_id", "in", [company_id, False]]]],
+                      {"fields": ["id", "default_code", "property_account_income_id", "categ_id"],
+                       "context": company_ctx})
+        category_ids = sorted({_one_id(p.get("categ_id")) for p in found if _one_id(p.get("categ_id"))})
+        category_accounts = {}
+        if category_ids:
+            for category in _call(models, uid, "product.category", "read", [category_ids],
+                                  {"fields": ["property_account_income_categ_id"], "context": company_ctx}):
+                category_accounts[category["id"]] = _one_id(category.get("property_account_income_categ_id"))
+        for product in found:
+            account = (_one_id(product.get("property_account_income_id"))
+                       or category_accounts.get(_one_id(product.get("categ_id"))))
+            products.setdefault(product["default_code"], (product["id"], account))
     missing = [code for code in codes if code not in products]
     if missing:
         warnings.append("product_code_not_found:" + ",".join(missing[:10]))
 
+    # حساب الإيراد للسطور اللي من غير منتج (شحن/رسوم/كود مش موجود): حساب الدفتر الافتراضي،
+    # ولو الدفتر مالوش (زي دفتر مبيعات الكتب) نفس حساب أول منتج في الفاتورة. Odoo بيرفض سطر من غير حساب.
+    journal = _call(models, uid, "account.journal", "read", [[journal_id]], {"fields": ["default_credit_account_id"]})
+    fallback_account = _one_id(journal[0].get("default_credit_account_id")) if journal else None
+    if not fallback_account:
+        fallback_account = next((acc for _, acc in products.values() if acc), None)
+    if not fallback_account and payment["kind"] == "books":
+        categories = _call(models, uid, "product.category", "search_read", [[["name", "=", BOOKS_CATEGORY]]],
+                           {"fields": ["property_account_income_categ_id"], "limit": 1, "context": company_ctx})
+        if categories:
+            fallback_account = _one_id(categories[0].get("property_account_income_categ_id"))
+
     invoice_lines = []
     for line in payment["lines"]:
         vals = {"name": line["name"], "quantity": line["quantity"], "price_unit": line["unit_price"]}
-        if products.get(line["code"]):
-            vals["product_id"] = products[line["code"]]
+        product_id, account = products.get(line["code"], (None, None))
+        if product_id:
+            vals["product_id"] = product_id
+        account = account or fallback_account
+        if not account:
+            raise PaymentRecordError("no_income_account")
+        vals["account_id"] = account
         if analytic_id:
             vals["analytic_account_id"] = analytic_id
         invoice_lines.append((0, 0, vals))

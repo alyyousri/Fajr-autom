@@ -109,7 +109,7 @@ A logged-in WordPress user sees their own data through the shortcode `[fajr_stud
   from a link emailed to that address). A registration form that lets users choose a password without confirming the
   email would let anyone see another student's data.
 
-### Payments from WordPress → Odoo (phase 3, built, not live yet)
+### Payments from WordPress → Odoo (phase 3, built and tried on staging, not live yet)
 
 Students pay on WordPress with Stripe (WooCommerce for books, Fluent Forms for registration). After a successful
 payment WordPress posts the order to `POST /payments/webhook` (header `X-Webhook-Token` = `WEBHOOK_SECRET`) and the
@@ -128,7 +128,9 @@ service (`payments_service.py`) creates in Odoo, **as drafts for the accountant*
 - WordPress side: [`wordpress/payments-snippet.php`](wordpress/README.md#payments-snippet) (WooCommerce). Fluent Forms
   is not wired yet.
 - In Odoo the accountant reviews the draft invoice, **posts the invoice first, then the payment** (posting the payment
-  reconciles it with the invoice). The Stripe journal needs the *Manual* incoming payment method.
+  reconciles it with the invoice). Tried end to end on the staging database (2026-12-02).
+- Every line gets an income account: the product's (or its category's); lines without a product take the sales
+  journal's default account, or for books the `كتب` category account (`PAYMENT_BOOKS_CATEGORY`).
 
 ### If Odoo is down or slow
 

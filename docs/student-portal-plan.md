@@ -110,10 +110,11 @@ the rest is still shown. Up to 50 records per section.
 - Odoo facts (read-only, 2026-12-02): 12 companies. The **Stripe journal (id 80) exists only in company
   "مركز فجر مدينة نصر"** (EGP), together with sales journals "مبيعات الكتب" (id 9) and "مطالبات الطلاب" (id 1); the
   registration journal "التسجيل" (id 45) is in another company (Maddi), so it cannot be used with the Stripe journal.
-  2 student codes are duplicated in Odoo (rejected as ambiguous). The Stripe journal has **no incoming payment
-  method** set: add *Manual* (Journal → Advanced Settings) or Odoo may refuse the draft payment.
+  2 student codes are duplicated in Odoo (rejected as ambiguous). The books sales journal (id 9) has **no default
+  income account**: lines without a product (shipping, unknown code) take the income account of the `كتب` category
+  (40601 ايرادات كتب وشرائط); books take their product/category account.
 
-### Built (branch `claude/wonderful-cori-hp41o1`, not deployed, not yet tried against a real Odoo)
+### Built (branch `claude/wonderful-cori-hp41o1`, not deployed; tried on staging 2026-12-02)
 - `POST /payments/webhook` (`app.py`) + `payments_service.py`: draft `account.move` (`out_invoice`, `student_id`,
   branch analytic, lines by product code, Stripe reference and checks in the note) + draft `account.payment` in the
   Stripe journal linked through `invoice_ids`. Idempotent by `invoice_origin` (`WC-<order>` / `FF-<entry>`).
@@ -123,8 +124,17 @@ the rest is still shown. Up to 50 records per section.
   `woocommerce_payment_complete`, order notes, 5 retries.
 - Tests: `tests/test_payments.py` (fake Odoo).
 
+### Staging test (stage_db, 2026-12-02, owner's OK)
+- Test order `WC-TEST-20261202` (2 books + shipping = 550 EGP, Stripe ref `pi_TEST_claude`) for a BR03 student:
+  draft invoice 458915 (books journal, branch `[BR03] NCR`, both lines on 40601) and draft payment 205130 (Stripe
+  journal, method Manual, linked). Sending it again created nothing. Accountant steps done on staging: invoice posted,
+  then payment posted → invoice **paid**, residual 0. The records are left on staging for the accountant to look at.
+- First try failed: the shipping line had no account (books journal without default account) → fixed, see above.
+- Staging's company currency is EUR (production: EGP), so staging converted the amounts; production will not.
+- The payment method *Manual* is accepted on the Stripe journal although its incoming methods list is empty.
+
 ### Still to decide / do
-1. Try it once on the staging database (creates one draft invoice + payment) before production — needs the owner's OK.
+1. Deploy (merge to `main`) and install `wordpress/payments-snippet.php`; first real orders: check the drafts.
 2. Which company should online payments of students from other branches go to? Now: always the Stripe company,
    with the student's branch as analytic account. If each branch is its own company, each needs its own Stripe journal.
 3. Currency: the Stripe journal has no own currency (company EGP). Payments in USD would be recorded in USD on it.
@@ -145,7 +155,8 @@ the rest is still shown. Up to 50 records per section.
   registration gave up after 3 retries (log: `Odoo retry GAVE UP`): that student must be added to Odoo by hand.
 
 ## Next steps
-1. Moodle admin: add `core_enrol_get_users_courses` (and `core_webservice_get_site_info`; later `gradereport_overview_get_course_grades`
+1. Moodle admin (re-checked 2026-12-02 after the owner added the services: **still `webservice_access_exception`** –
+   the functions are not in the external service the token belongs to): add `core_enrol_get_users_courses` (and `core_webservice_get_site_info`; later `gradereport_overview_get_course_grades`
    if online grades should come from Moodle) to the token's external service.
 2. Deploy: set `PORTAL_SECRET` on Render and `FAJR_PORTAL_SECRET` in `wp-config.php`; add the shortcode page.
 3. Phase 3: see "Still to decide / do" above (staging test first, then Fluent Forms).
