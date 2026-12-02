@@ -71,7 +71,7 @@ function fajr_portal_text($key) {
         'completed'    => 'Completed',
         'results'      => 'My results',
         'no_results'   => 'No results yet.',
-        'grade'        => 'Grade',
+        'grade'        => 'Grade (%)',
         'result'       => 'Result',
         'pass'         => 'Passed',
         'fail'         => 'Not passed',
@@ -222,7 +222,7 @@ function fajr_portal_shortcode() {
                     $result .= ' - ' . fajr_portal_text('next_course');
                 }
             }
-            $grade = (isset($r['grade']) && is_numeric($r['grade'])) ? rtrim(rtrim(number_format((float) $r['grade'], 2), '0'), '.') : '';
+            $grade = (isset($r['grade']) && is_numeric($r['grade'])) ? rtrim(rtrim(number_format((float) $r['grade'], 2), '0'), '.') . '%' : '';
             $rows[] = array(fajr_portal_val($r, 'course'), fajr_portal_val($r, 'date'), $grade, $result);
         }
         $out .= fajr_portal_table('results', 'no_results', array('course', 'date', 'grade', 'result'), $rows);

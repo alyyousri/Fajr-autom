@@ -60,7 +60,8 @@ recorded in Odoo against their student number.
   `next_course` (bool: may move to the next level), `register_id`, `result_id` → `op.student.result`.
   `op.student.result` (9 993 result sheets: `batch_id`, `course_id`, `state` draft/confirmed/review) groups the grades:
   87 995 grades are on confirmed sheets, 1 107 on sheets under review, 0 on drafts, ~1 565 have no sheet.
-  → The portal shows grades whose sheet is confirmed or that have no sheet; grades under review stay hidden.
+  → The portal shows grades whose sheet is confirmed or that have no sheet; grades under review stay hidden
+  (confirmed by the owner). `grade` is a **percentage** (owner) and is shown as `87.5%`.
 - `student.evaluation` has only 11 records (placement/exam dates with expiry; 0 for recent students) → not used.
 - **Timetable**: `op.timing` = a named time slot (`name`, `hour`, `minute`, `am_pm`, `duration`). The group's slot is
   already shown in "studies" (`op.batch.timing_id`). `op.batch.line` (453 records: `batch_id`, `date`, `day`, `hours`,
@@ -96,10 +97,29 @@ Rules: email shared by several Odoo students or Moodle accounts → `409 ambiguo
 Nothing found anywhere → `404 not_linked`. A source or section that fails is `null` and listed in `unavailable`;
 the rest is still shown. Up to 50 records per section.
 
-## Phase 3 idea (payments)
-Odoo already has Stripe (`payment_stripe`) and the customer portal (`account.move.access_token`). Paying an invoice
-could reuse Odoo's own invoice payment page instead of a WordPress gateway, if sys.fajr.com is reachable by students
-and Stripe is active. Round 2: Stripe is installed but **disabled** (no transactions yet); only Wire Transfer is on.
+## Phase 3 – payments (owner's decision, 2026-12-02)
+- **Payments are taken on WordPress, not in Odoo**, and every payment must be **recorded in Odoo**:
+  - book purchases → **WooCommerce** (already live);
+  - registration fees → **Fluent Forms** payment forms (already live);
+  - other items later (services, …).
+- Odoo's own Stripe acquirer stays disabled; Odoo's invoice payment page is not used.
+- What Odoo already has (read-only check, 2026-12-02): sales journals for registration (`التسجيل`) and book sales
+  (`مبيعات الكتب`, EGP), bank journals for the gateways (Stripe, PayTabs USD, Paytabs, CowPay USD), currencies EGP,
+  USD, EUR, GBP, SAR, a `كتب` product category, 506 saleable products. Several journals exist more than once
+  (probably one per company/branch).
+- Proposed flow (same pattern as the registration webhook): WooCommerce `order paid` / Fluent Forms `payment
+  succeeded` → WordPress posts a signed webhook to the service → the service finds the student (or partner) by email
+  → creates and posts an `account.move` (`out_invoice`) in the right sales journal with the order lines → registers an
+  `account.payment` in the gateway's bank journal and reconciles it. The WordPress order/entry ID is stored on the
+  invoice (`ref` / `invoice_origin`) so a repeated webhook never records the same payment twice.
+- Questions before building:
+  1. Which gateway(s) WooCommerce and Fluent Forms use, and in which currency (→ which bank journal).
+  2. Which company/branch and which of the duplicate journals to use (online vs on-site).
+  3. Books: map WooCommerce products to Odoo products (by SKU = product `default_code`?) or one generic "books" line?
+  4. Registration: one Odoo product per level/fee, or a generic line? Should it also close a matching draft
+     `op.student.fees.details` line (upcoming fee) for that student?
+  5. Buyer not found in Odoo (e.g. a parent buying books): create a partner, or record against a generic customer?
+  6. Refunds in WooCommerce → credit note in Odoo, or handled by hand?
 
 ## Known facts
 - Odoo: https://sys.fajr.com, **version 13.0** (OpenEduCat, `op.student`). The database name `Fajr` noted earlier does
@@ -112,10 +132,9 @@ and Stripe is active. Round 2: Stripe is installed but **disabled** (no transact
 1. Moodle admin: add `core_enrol_get_users_courses` (and `core_webservice_get_site_info`; later `gradereport_overview_get_course_grades`
    if online grades should come from Moodle) to the token's external service.
 2. Deploy: set `PORTAL_SECRET` on Render and `FAJR_PORTAL_SECRET` in `wp-config.php`; add the shortcode page.
-3. Owner to confirm: is the `grade` a percentage (shown as a plain number now)? Should results under review stay hidden?
-4. Phase 3: enable Stripe in Odoo (keys) if payments go through Odoo's invoice page.
+3. Phase 3: answer the payment questions above, then build the WooCommerce / Fluent Forms → Odoo webhook.
 
 ## Still open
 - Service list, which have fees, Helpdesk/Approvals module or not (phase 2).
-- Payment gateway, currencies, pay existing invoices only or buy new items too (phase 3).
-- WooCommerce? Same site or subdomain? Arabic + English? (labels are English for now, in `fajr_portal_text()`).
+- Phase 3 questions: see "Phase 3 – payments".
+- Same site or subdomain? Arabic + English? (labels are English for now, in `fajr_portal_text()`).

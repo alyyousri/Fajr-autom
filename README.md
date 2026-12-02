@@ -92,7 +92,7 @@ A logged-in WordPress user sees their own data through the shortcode `[fajr_stud
   `PORTAL_SECRET` (a different value from `WEBHOOK_SECRET`) containing the logged-in user's email, and calls
   `GET /portal/me` with the header `X-Portal-Token`. The service identifies the student **only** from that token.
 - The response contains, from Odoo: the student (`op.student`: name, code, group), studies (`op.student.course` +
-  `op.batch`), results (`op.student.grade`: course, date, grade, passed / not passed / continuing, can move to the next
+  `op.batch`), results (`op.student.grade`: course, date, grade in %, passed / not passed / continuing, can move to the next
   level; only grades whose result sheet `op.student.result` is confirmed, or that have none), posted invoices with the amount still due (`account.move`) and upcoming fees
   (`op.student.fees.details` in draft); from Moodle: the visible courses with progress. On-site students usually have
   no Moodle account: they get an empty course list. Each section is limited to 50 records.
