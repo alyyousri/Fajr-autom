@@ -1,8 +1,8 @@
 # Student portal – working notes
 
 Status: **phase 1 built** (read-only): profile, studies (with the group's time slot), results, invoices and upcoming
-fees from Odoo, online courses from Moodle. Inspection round 2 done (2026-12-01). Moodle courses stay unavailable until
-the Moodle admin allows `core_enrol_get_users_courses` (see round 2).
+fees from Odoo, online courses from Moodle. Inspection round 2 done (2026-12-01). Moodle functions fixed and the whole
+portal tested end to end on 2026-12-02.
 
 ## Goal
 A student portal on the WordPress site. The student logs in on WordPress and sees their own data
@@ -81,6 +81,15 @@ recorded in Odoo against their student number.
   → (the token's service) → Functions*, every student with a Moodle account gets `moodle_courses: null` and
   `unavailable: ["moodle"]`. Adding `core_webservice_get_site_info` lets the script list the allowed functions.
 
+## Moodle re-check (2026-12-02, after the owner fixed the token's external service)
+- Moodle **4.5.16+**. The token's service now allows 9 functions: `core_course_get_categories`,
+  `core_course_get_courses`, `core_enrol_get_users_courses`, `core_group_add_group_members`,
+  `core_group_get_course_groups`, `core_user_create_users`, `core_user_get_users`, `core_webservice_get_site_info`,
+  `enrol_manual_enrol_users`.
+- **Missing: `core_user_update_users`** (answers `webservice_access_exception`): the password reset needs it.
+- End-to-end test of `/portal/me` (production Odoo + Moodle, 5 recent online students, only counts printed): all
+  `200 ok`, Moodle courses shown (0–13 per student), results 1–14, nothing `unavailable`.
+
 ## Phase 1 – what `/portal/me` returns now
 | Item | Source | Status |
 |---|---|---|
@@ -88,7 +97,7 @@ recorded in Odoo against their student number.
 | Studies (course, group, dates, time) | Odoo `op.student.course` + `op.batch` | built |
 | Invoices (total, still due, payment status) | Odoo `account.move` posted, by `student_id` or partner | built |
 | Upcoming fees | Odoo `op.student.fees.details` state=draft | built |
-| Online courses + progress | Moodle `core_user_get_users` → `core_enrol_get_users_courses` | built (WS function must be allowed) |
+| Online courses + progress | Moodle `core_user_get_users` → `core_enrol_get_users_courses` | built, works (2026-12-02) |
 | Results (course, date, grade, pass/fail/continuing, next level) | Odoo `op.student.grade`, confirmed sheets or none | built |
 | Group time slot | Odoo `op.batch.timing_id` → `op.timing` (in "studies") | built |
 | Moodle grades | `gradereport_*` functions | blocked: not allowed for the token |
@@ -155,9 +164,9 @@ the rest is still shown. Up to 50 records per section.
   registration gave up after 3 retries (log: `Odoo retry GAVE UP`): that student must be added to Odoo by hand.
 
 ## Next steps
-1. Moodle admin (re-checked 2026-12-02 after the owner added the services: **still `webservice_access_exception`** –
-   the functions are not in the external service the token belongs to): add `core_enrol_get_users_courses` (and `core_webservice_get_site_info`; later `gradereport_overview_get_course_grades`
-   if online grades should come from Moodle) to the token's external service.
+1. Moodle admin: add **`core_user_update_users`** to the token's external service – it is missing, so the password
+   reset (live since 17 Nov) fails in Moodle. Later `gradereport_overview_get_course_grades` if online grades should
+   come from Moodle.
 2. Deploy: set `PORTAL_SECRET` on Render and `FAJR_PORTAL_SECRET` in `wp-config.php`; add the shortcode page.
 3. Phase 3: see "Still to decide / do" above (staging test first, then Fluent Forms).
 
