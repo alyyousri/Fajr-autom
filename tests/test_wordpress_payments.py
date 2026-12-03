@@ -73,23 +73,21 @@ class FluentFormsPaymentTests(unittest.TestCase):
         self.assertEqual(len(out["posts"]), 1)  # المرة التانية اتجاهلت (done)
         payload = out["posts"][0]
         self.assertEqual(payload["source"], "fluentforms")
-        self.assertEqual(payload["kind"], "registration")
+        self.assertEqual(payload["kind"], "credit")  # رصيد، من غير فاتورة مصروفات
         self.assertEqual(payload["order_id"], "812")
-        self.assertEqual(payload["student_code"], "MA-2026-[BRO4] ONL-037519")
         self.assertEqual(payload["currency"], "USD")
         self.assertEqual(payload["total"], 153.75)
         self.assertEqual(payload["gateway_ref"], "pi_3Qxyz")
-        self.assertEqual(payload["lines"], [
-            {"code": "", "name": "Studying fees - Arabic Level 3", "quantity": 1, "unit_price": 150},
-            {"code": "", "name": "Online payment fee", "quantity": 1, "unit_price": 3.75},
-        ])
+        self.assertEqual(payload["fee"], 3.75)
+        self.assertEqual(payload["allocations"], [
+            {"student_code": "MA-2026-[BRO4] ONL-037519", "amount": 150, "note": "Arabic Level 3"}])
         self.assertEqual(out["options"]["fajr_ff_odoo_812"], "done")
         self.assertEqual(out["logs"][0][1:], ["success", "Recorded in Odoo"])
 
         # الخدمة بتقبل نفس الشكل، والمجموع مطابق
         parsed = PS.parse_payment(payload)
         self.assertEqual(parsed["origin"], "FF-812")
-        self.assertEqual(parsed["lines_total"], parsed["total"])
+        self.assertEqual(parsed["allocations_total"], parsed["total"])
 
     def test_other_statuses_forms_and_methods_are_ignored(self):
         cases = (
@@ -115,11 +113,23 @@ class FluentFormsPaymentTests(unittest.TestCase):
         self.assertNotIn("fajr_ff_odoo_812", out["options"])
         self.assertEqual(out["options"]["fajr_ff_odoo_tries_812"], 1)
 
-    def test_without_separate_amounts_the_total_is_one_line(self):
+    def test_without_separate_amounts_the_total_is_the_credit(self):
         out = self.run_php("$GLOBALS['wpdb']->sub->response = json_encode(array('student_code' => 'C-1'));"
                            "fajr_ff_send_payment(812);")
-        self.assertEqual(out["posts"][0]["lines"],
-                         [{"code": "", "name": "Studying fees", "quantity": 1, "unit_price": 153.75}])
+        self.assertEqual(out["posts"][0]["allocations"], [{"student_code": "C-1", "amount": 153.75, "note": ""}])
+
+    def test_several_students_from_the_stored_allocations(self):
+        out = self.run_php(
+            "$GLOBALS['wpdb']->sub->payment_total = 30750;"
+            "$GLOBALS['wpdb']->sub->response = json_encode(array('student_code' => 'A-1', 'input_text' => 'Level 3',"
+            " 'pay_for' => array('1', '2'), 'amount_1' => '150', 'amount_2' => '150', 'custom-payment-amount_1' => '7.5',"
+            " 'fajr_allocations' => json_encode(array(array('student_code' => 'A-1', 'amount' => 150),"
+            "                                         array('student_code' => 'B-2', 'amount' => 150)))));"
+            "fajr_ff_send_payment(812);")
+        payload = out["posts"][0]
+        self.assertEqual([(a["student_code"], a["amount"]) for a in payload["allocations"]], [("A-1", 150), ("B-2", 150)])
+        self.assertEqual((payload["fee"], payload["total"]), (7.5, 307.5))
+        self.assertEqual(PS.parse_payment(payload)["allocations_total"], 307.5)
 
 
 if __name__ == "__main__":

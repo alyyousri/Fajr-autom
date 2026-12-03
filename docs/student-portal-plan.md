@@ -166,6 +166,28 @@ the rest is still shown. Up to 50 records per section.
   Rejected `422 student_not_found`: the code in the entry did not match Odoo exactly (the owner's test account code
   does). → Codes typed by hand are now also matched ignoring spaces and letter case (checked read-only on production).
 
+- Entry 10704's code was the serial only (`037526`, one student in Odoo). Owner's decision: **payments require a
+  logged-in, linked student account** (form 4), so the code always comes from the account, never typed.
+
+### Owner's decisions (2026-12-03): parents and credit
+- One email may belong to several students (children), and a parent may pay for children on other emails.
+- **Several students per account**: all students on the verified email appear as capsules; children on other emails
+  are added with **a confirmation code emailed to the child's Odoo email** (owner's choice over staff linking in
+  `op.parent`).
+- **Form payments are recorded as credit** on each student's account (draft `account.payment` per student, no fees
+  invoice) so that staff invoices are not duplicated; the 2.5 % online fee is a small invoice paid from the first
+  student's payment. The fee form can pay for several students at once (`pay_for` + `amount_1..5`).
+
+### Credit flow tried on staging (stage_db, 2026-12-03)
+- Payload `FF-TEST-CREDIT-1`: two real students (BR03), 150 + 150 USD + 7.5 USD fee; the second code typed in
+  lowercase without spaces. → fee invoice 7.5 USD (student-claims journal) + draft payment 157.5 USD linked to it for
+  the first student + draft payment 150 USD (no invoice) for the second, both with the branch analytic. Repeat = no-op.
+- Accountant steps: posting the fee invoice and both payments → fee invoice **paid**, 150 USD left as **credit** on
+  each student.
+- A staff invoice of 2,000 **EGP** for the second student then showed that credit under *Outstanding credits*
+  (converted by Odoo); *Add* paid the invoice in full. So the USD credit settles EGP staff invoices.
+- Odoo was unreachable (503, then no answer) from ~04:30 to ~05:30 UTC on 2026-12-03; no registration came in meanwhile.
+
 ### Still to decide / do
 1. Deploy (merge to `main`) and install `wordpress/payments-snippet.php`; first real orders: check the drafts.
 2. Company: all Stripe payments are recorded in the Stripe journal's company ("مركز فجر مدينة نصر"), with the

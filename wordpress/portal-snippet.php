@@ -50,6 +50,15 @@ if (!function_exists('fajr_student_code_of')) {
     }
 }
 
+// أكواد طلاب اتربطت بالحساب بكود تأكيد على إيميل الطالب (ولي أمر لأطفال بإيميلات تانية). بتتحفظ من رد الخدمة بس
+if (!defined('FAJR_LINKED_CODES_META')) {
+    define('FAJR_LINKED_CODES_META', 'fajr_linked_codes');
+}
+function fajr_linked_codes_of($user_id) {
+    $codes = $user_id ? get_user_meta((int) $user_id, FAJR_LINKED_CODES_META, true) : array();
+    return is_array($codes) ? array_values(array_filter(array_map('strval', $codes))) : array();
+}
+
 add_shortcode('fajr_student_portal', 'fajr_portal_shortcode');
 
 function fajr_portal_log($message) {
@@ -61,7 +70,25 @@ function fajr_portal_text($key) {
     $texts = array(
         'login'        => 'Please log in to see your student portal.',
         'login_link'   => 'Log in',
-        'not_linked'   => 'We could not find a student record for your email address yet. If you have registered, please contact us at info@fajr.com.',
+        'not_linked'   => 'We could not find a student record for your email address yet. If you are a parent, add your child below with their student code. Otherwise please contact us at info@fajr.com.',
+        'add_student'  => '+ Add a student',
+        'link_title'   => 'Add a student to your account',
+        'link_help'    => 'Enter the student code (it is in the welcome email). We will email a 6-digit code to the student\'s email address to confirm.',
+        'link_code'    => 'Student code',
+        'link_send'    => 'Send confirmation code',
+        'otp_help'     => 'We sent a 6-digit code to %s. Enter it here (valid for 15 minutes).',
+        'otp_label'    => 'Confirmation code',
+        'otp_confirm'  => 'Confirm',
+        'cancel'       => 'Cancel',
+        'linked_ok'    => 'The student was added to your account.',
+        'already'      => 'This student is already on your account.',
+        'not_found'    => 'We could not find this student code. Check it and try again.',
+        'no_email'     => 'This student has no email address with us. Please contact info@fajr.com.',
+        'cooldown'     => 'A code was sent a moment ago. Please wait two minutes before asking again.',
+        'wrong_code'   => 'The code is not correct. Tries left: %d.',
+        'expired'      => 'The code has expired. Please ask for a new one.',
+        'too_many'     => 'Too many wrong tries. Please ask for a new code.',
+        'link_error'   => 'Something went wrong. Please try again later.',
         'ambiguous'    => 'Your email address is linked to more than one student record. Please contact us at info@fajr.com so we can fix it.',
         'error'        => 'The student portal is not available right now. Please try again later.',
         'partial'      => 'Some information could not be loaded right now and may be missing.',
@@ -133,7 +160,7 @@ function fajr_portal_b64($raw) {
  * نفس خوارزمية portal_tokens.py:
  *   body = base64url(json)   signature = base64url(HMAC-SHA256(body, HMAC-SHA256("fajr-portal-v1", secret)))
  */
-function fajr_portal_token($secret, $email, $user_id, $ttl, $now = null, $code = '') {
+function fajr_portal_token($secret, $email, $user_id, $ttl, $now = null, $code = '', $linked = array()) {
     $payload = array(
         'e' => strtolower(trim((string) $email)),
         'u' => (int) $user_id,
@@ -143,47 +170,107 @@ function fajr_portal_token($secret, $email, $user_id, $ttl, $now = null, $code =
     if (trim((string) $code) !== '') {
         $payload['c'] = trim((string) $code);
     }
+    $linked = array_values(array_unique(array_filter(array_map('trim', array_map('strval', (array) $linked)))));
+    if ($linked) {
+        $payload['l'] = array_slice($linked, 0, 20);
+    }
     $body = fajr_portal_b64(json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
     $key = hash_hmac('sha256', 'fajr-portal-v1', $secret, true);
     return $body . '.' . fajr_portal_b64(hash_hmac('sha256', $body, $key, true));
 }
 
-/** بيرجع array('status' => ..., ...) من الخدمة، أو status=error لو فيه مشكلة */
-function fajr_portal_fetch(WP_User $user) {
-    $secret = FAJR_PORTAL_SECRET;
-    if ($secret === '' || !preg_match('/^[A-Za-z0-9_\-]{32,}$/', $secret)) {
+/** الأكواد اللي الحساب يقدر يشوفها بجانب إيميله: المحفوظ + المربوطة بكود تأكيد */
+function fajr_portal_linked_for_token($user_id) {
+    $saved = fajr_student_code_of($user_id);
+    return array_merge($saved !== '' ? array($saved) : array(), fajr_linked_codes_of($user_id));
+}
+
+function fajr_portal_service_url($path) {
+    return preg_replace('#/portal/me$#', '', FAJR_PORTAL_API_URL) . $path;
+}
+
+function fajr_portal_secret_ok() {
+    if (FAJR_PORTAL_SECRET === '' || !preg_match('/^[A-Za-z0-9_\-]{32,}$/', FAJR_PORTAL_SECRET)) {
         fajr_portal_log('FAJR_PORTAL_SECRET is empty or not 32+ English letters/digits - portal disabled');
-        return array('status' => 'error');
+        return false;
     }
-    $saved_code = fajr_student_code_of($user->ID);
-    $token = fajr_portal_token($secret, $user->user_email, $user->ID, FAJR_PORTAL_TOKEN_TTL, null, $saved_code);
-    $response = wp_remote_get(FAJR_PORTAL_API_URL, array(
-        'timeout' => 15,
-        'headers' => array('X-Portal-Token' => $token, 'Accept' => 'application/json'),
-    ));
+    return true;
+}
+
+/** طلب للخدمة بتوكن المستخدم. بيرجع array(HTTP code, JSON array) */
+function fajr_portal_request(WP_User $user, $path, $body = null, $wanted = '') {
+    $token = fajr_portal_token(FAJR_PORTAL_SECRET, $user->user_email, $user->ID, FAJR_PORTAL_TOKEN_TTL, null,
+        $wanted !== '' ? $wanted : fajr_student_code_of($user->ID), fajr_portal_linked_for_token($user->ID));
+    $args = array('timeout' => 15, 'headers' => array('X-Portal-Token' => $token, 'Accept' => 'application/json'));
+    if ($body === null) {
+        $response = wp_remote_get(fajr_portal_service_url($path), $args);
+    } else {
+        $args['headers']['Content-Type'] = 'application/json';
+        $args['body'] = wp_json_encode($body);
+        $response = wp_remote_post(fajr_portal_service_url($path), $args);
+    }
     if (is_wp_error($response)) {
         fajr_portal_log('Request failed: ' . $response->get_error_message());
-        return array('status' => 'error');
+        return array(0, array('status' => 'error'));
     }
-    $code = wp_remote_retrieve_response_code($response);
+    $code = (int) wp_remote_retrieve_response_code($response);
     $data = json_decode(wp_remote_retrieve_body($response), true);
     if (!is_array($data) || !isset($data['status'])) {
         fajr_portal_log('Unexpected response (HTTP ' . $code . ')');
-        return array('status' => 'error');
-    }
-    // أول دخول: الخدمة لقت الطالب بالإيميل، فنحفظ كوده على الحساب (ولو الكود اتغير في Odoo بنحدّثه)
-    if ($data['status'] === 'ok' && !empty($data['student']['code']) && is_string($data['student']['code'])) {
-        $found = sanitize_text_field($data['student']['code']);
-        if ($found !== $saved_code) {
-            update_user_meta($user->ID, FAJR_STUDENT_CODE_META, $found);
-        }
+        return array($code, array('status' => 'error'));
     }
     if ($code === 403) {
         fajr_portal_log('FORBIDDEN (403): FAJR_PORTAL_SECRET differs from PORTAL_SECRET on the server, or the server clock is off');
     } elseif ($code >= 500) {
         fajr_portal_log('Server error (HTTP ' . $code . '): ' . $data['status']);
     }
+    return array($code, $data);
+}
+
+/** بيرجع array('status' => ..., ...) من الخدمة، أو status=error لو فيه مشكلة. $wanted = كود الطالب المطلوب عرضه */
+function fajr_portal_fetch(WP_User $user, $wanted = '') {
+    if (!fajr_portal_secret_ok()) {
+        return array('status' => 'error');
+    }
+    list($http, $data) = fajr_portal_request($user, '/portal/me', null, $wanted);
+    if ($data['status'] === 'ok') {
+        fajr_portal_remember_students($user->ID, isset($data['students']) ? $data['students'] : array());
+    }
     return $data;
+}
+
+/**
+ * بعد كل رد: نحفظ قائمة الطلاب (للفورمات) وكود الطالب الأساسي. الأساسي بيتحفظ أول مرة، أو لو ماعادش ضمن القائمة.
+ */
+function fajr_portal_remember_students($user_id, $students) {
+    $list = array();
+    foreach ((array) $students as $st) {
+        if (is_array($st) && !empty($st['code']) && is_string($st['code'])) {
+            $list[] = array(
+                'code'   => sanitize_text_field($st['code']),
+                'name'   => isset($st['name']) && is_string($st['name']) ? sanitize_text_field($st['name']) : '',
+                'gender' => isset($st['gender']) && is_string($st['gender']) ? sanitize_key($st['gender']) : '',
+            );
+        }
+    }
+    update_user_meta($user_id, 'fajr_students', $list);
+    update_user_meta($user_id, 'fajr_students_at', time());
+    $codes = wp_list_pluck($list, 'code');
+    $saved = fajr_student_code_of($user_id);
+    if ($codes && ($saved === '' || !in_array($saved, $codes, true))) {
+        update_user_meta($user_id, FAJR_STUDENT_CODE_META, $codes[0]);
+    }
+}
+
+/** طلاب الحساب (كود/اسم) من الكاش، ولو قديم أكتر من ساعة أو فاضي بنحدّثه من الخدمة */
+function fajr_portal_students_of(WP_User $user) {
+    $list = get_user_meta($user->ID, 'fajr_students', true);
+    $at = (int) get_user_meta($user->ID, 'fajr_students_at', true);
+    if (!is_array($list) || !$list || time() - $at > HOUR_IN_SECONDS) {
+        fajr_portal_fetch($user);
+        $list = get_user_meta($user->ID, 'fajr_students', true);
+    }
+    return is_array($list) ? $list : array();
 }
 
 function fajr_portal_val($row, $key) {
@@ -262,6 +349,19 @@ padding:9px 12px;border-bottom:0;background:var(--fjp-accent-soft)}
 .fjp-msg a{display:inline-block;margin-top:8px;background:var(--fjp-red);color:#fff;border-radius:8px;padding:8px 22px;
 font-weight:700;text-decoration:none} .fjp-msg a:hover{background:#9c2131;color:#fff}
 .fjp-help{text-align:center;color:var(--fjp-muted);font-size:13px;margin:4px 0 0}
+.fjp-chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+.fjp-chip-link{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--fjp-line);background:#fff;color:var(--fjp-accent);
+border-radius:999px;padding:6px 14px;font-weight:700;font-size:14px;text-decoration:none;line-height:1.3}
+.fjp-chip-link:hover{border-color:var(--fjp-accent);color:var(--fjp-accent)}
+.fjp-chip-link.is-active{background:var(--fjp-accent);border-color:var(--fjp-accent);color:#fff}
+.fjp-chip-link.is-add{border-style:dashed;color:var(--fjp-red);font-weight:600}
+.fjp-link form{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;margin:10px 0 0}
+.fjp-link label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--fjp-muted);flex:1 1 220px}
+.fjp-link input[type=text]{border:1px solid var(--fjp-line);border-radius:8px;padding:9px 12px;font-size:15px;color:var(--fjp-text)}
+.fjp-btn{background:var(--fjp-red);color:#fff;border:0;border-radius:8px;padding:10px 20px;font-weight:700;cursor:pointer;font-family:inherit}
+.fjp-btn:hover{background:#9c2131} .fjp-btn.is-ghost{background:transparent;color:var(--fjp-muted);border:1px solid var(--fjp-line)}
+.fjp-flash{border-radius:10px;padding:10px 14px;margin-bottom:14px;font-size:14px}
+.fjp-flash.is-ok{background:var(--fjp-ok-bg);color:var(--fjp-ok)} .fjp-flash.is-bad{background:var(--fjp-bad-bg);color:var(--fjp-bad)}
 @media (max-width:640px){
 .fjp{padding:12px;border-radius:0}
 .fjp-hero{padding:18px} .fjp-avatar{width:60px;height:60px}
@@ -327,16 +427,137 @@ function fajr_portal_shortcode() {
             . '">' . esc_html(fajr_portal_text('login_link')) . '</a>');
     }
 
-    $data = fajr_portal_fetch(wp_get_current_user());
+    $user = wp_get_current_user();
+    $wanted = isset($_GET['fajr_student']) ? sanitize_text_field(wp_unslash($_GET['fajr_student'])) : '';
+    $data = fajr_portal_fetch($user, $wanted);
     $status = $data['status'];
+    $panel = fajr_portal_link_panel($user, $status !== 'ok');
     if ($status === 'not_linked' || $status === 'ambiguous') {
-        return fajr_portal_message(fajr_portal_text($status));
+        // ولي أمر إيميله مش لطالب: يقدر يضيف أطفاله بالكود
+        return fajr_portal_wrap('<div class="fjp-msg"><p>' . esc_html(fajr_portal_text($status)) . '</p></div>' . $panel);
     }
     if ($status !== 'ok') {
         return fajr_portal_message(fajr_portal_text('error'));
     }
-    return fajr_portal_wrap(fajr_portal_dashboard($data));
+    return fajr_portal_wrap(fajr_portal_chips($data) . $panel . fajr_portal_dashboard($data));
 }
+
+/** كبسولات الطلاب: المختار مفعّل، والباقي لينكات تغيّر الطالب، و"+ Add a student" */
+function fajr_portal_chips($data) {
+    $students = (isset($data['students']) && is_array($data['students'])) ? $data['students'] : array();
+    $active = isset($data['student']['code']) ? (string) $data['student']['code'] : '';
+    $base = remove_query_arg(array('fajr_student', 'fajr_link'));
+    $out = '<nav class="fjp-chips" aria-label="Students">';
+    foreach ($students as $st) {
+        $code = fajr_portal_val($st, 'code');
+        $name = fajr_portal_val($st, 'name') !== '' ? fajr_portal_val($st, 'name') : $code;
+        $out .= $code === $active
+            ? '<span class="fjp-chip-link is-active" aria-current="true">' . esc_html($name) . '</span>'
+            : '<a class="fjp-chip-link" href="' . esc_url(add_query_arg('fajr_student', rawurlencode($code), $base)) . '">' . esc_html($name) . '</a>';
+    }
+    $out .= '<a class="fjp-chip-link is-add" href="' . esc_url(add_query_arg('fajr_link', '1', $base)) . '#fjp-link">'
+        . esc_html(fajr_portal_text('add_student')) . '</a></nav>';
+    return $out;
+}
+
+/** لوحة إضافة طالب: خانة الكود، ثم خانة كود التأكيد. بتظهر لما تتطلب أو لو فيه تحدي/رسالة */
+function fajr_portal_link_panel(WP_User $user, $force = false) {
+    $flash = get_user_meta($user->ID, 'fajr_link_flash', true);
+    delete_user_meta($user->ID, 'fajr_link_flash');
+    $pending = get_user_meta($user->ID, 'fajr_link_challenge', true);
+    if (is_array($pending) && (int) $pending['expires'] < time()) {
+        delete_user_meta($user->ID, 'fajr_link_challenge');
+        $pending = null;
+    }
+    $show = $force || !empty($_GET['fajr_link']) || is_array($pending) || is_array($flash);
+    $out = '';
+    if (is_array($flash) && !empty($flash['message'])) {
+        $out .= '<div class="fjp-flash ' . ($flash['ok'] ? 'is-ok' : 'is-bad') . '">' . esc_html($flash['message']) . '</div>';
+    }
+    if (!$show) {
+        return $out;
+    }
+    $nonce = wp_nonce_field('fajr_link', 'fajr_link_nonce', true, false);
+    $out .= '<section class="fjp-card fjp-link" id="fjp-link"><h3>' . esc_html(fajr_portal_text('link_title')) . '</h3>';
+    if (is_array($pending)) {
+        $out .= '<p class="fjp-empty">' . esc_html(sprintf(fajr_portal_text('otp_help'), $pending['hint'])) . '</p>'
+            . '<form method="post">' . $nonce . '<input type="hidden" name="fajr_link_action" value="confirm">'
+            . '<label>' . esc_html(fajr_portal_text('otp_label')) . '<input type="text" name="fajr_otp" inputmode="numeric" '
+            . 'autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required></label>'
+            . '<button class="fjp-btn" type="submit">' . esc_html(fajr_portal_text('otp_confirm')) . '</button>'
+            . '<button class="fjp-btn is-ghost" type="submit" name="fajr_link_action" value="cancel" formnovalidate>'
+            . esc_html(fajr_portal_text('cancel')) . '</button></form>';
+    } else {
+        $out .= '<p class="fjp-empty">' . esc_html(fajr_portal_text('link_help')) . '</p>'
+            . '<form method="post">' . $nonce . '<input type="hidden" name="fajr_link_action" value="start">'
+            . '<label>' . esc_html(fajr_portal_text('link_code')) . '<input type="text" name="fajr_code" maxlength="80" '
+            . 'placeholder="MA-2026-[BRO4] ONL-000000" required></label>'
+            . '<button class="fjp-btn" type="submit">' . esc_html(fajr_portal_text('link_send')) . '</button></form>';
+    }
+    return $out . '</section>';
+}
+
+/** معالجة فورم إضافة طالب (قبل عرض الصفحة عشان نقدر نعمل redirect) */
+function fajr_portal_handle_link_post() {
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST' || empty($_POST['fajr_link_action']) || !is_user_logged_in()) {
+        return;
+    }
+    if (!isset($_POST['fajr_link_nonce']) || !wp_verify_nonce(sanitize_text_field(wp_unslash($_POST['fajr_link_nonce'])), 'fajr_link')) {
+        return;
+    }
+    $user = wp_get_current_user();
+    $action = sanitize_key(wp_unslash($_POST['fajr_link_action']));
+    $flash = null;
+    $go_to = '';
+    if ($action === 'cancel') {
+        delete_user_meta($user->ID, 'fajr_link_challenge');
+    } elseif ($action === 'start' && fajr_portal_secret_ok()) {
+        $code = sanitize_text_field(wp_unslash(isset($_POST['fajr_code']) ? $_POST['fajr_code'] : ''));
+        list($http, $data) = fajr_portal_request($user, '/portal/link/start', array('code' => $code));
+        if ($data['status'] === 'sent' && !empty($data['challenge'])) {
+            update_user_meta($user->ID, 'fajr_link_challenge', array(
+                'challenge' => (string) $data['challenge'],
+                'hint'      => sanitize_text_field(isset($data['email_hint']) ? $data['email_hint'] : ''),
+                'expires'   => time() + 15 * MINUTE_IN_SECONDS,
+            ));
+        } elseif ($data['status'] === 'already') {
+            $flash = array('ok' => true, 'message' => fajr_portal_text('already'));
+            $go_to = isset($data['code']) ? (string) $data['code'] : '';
+        } else {
+            $keys = array('not_found' => 'not_found', 'no_email' => 'no_email', 'cooldown' => 'cooldown');
+            $flash = array('ok' => false, 'message' => fajr_portal_text(isset($keys[$data['status']]) ? $keys[$data['status']] : 'link_error'));
+        }
+    } elseif ($action === 'confirm' && fajr_portal_secret_ok()) {
+        $pending = get_user_meta($user->ID, 'fajr_link_challenge', true);
+        $otp = preg_replace('/\D/', '', (string) wp_unslash(isset($_POST['fajr_otp']) ? $_POST['fajr_otp'] : ''));
+        if (!is_array($pending)) {
+            $flash = array('ok' => false, 'message' => fajr_portal_text('expired'));
+        } else {
+            list($http, $data) = fajr_portal_request($user, '/portal/link/confirm', array('challenge' => $pending['challenge'], 'otp' => $otp));
+            if ($data['status'] === 'linked' && !empty($data['code']) && is_string($data['code'])) {
+                $codes = fajr_linked_codes_of($user->ID);
+                $codes[] = sanitize_text_field($data['code']);
+                update_user_meta($user->ID, FAJR_LINKED_CODES_META, array_slice(array_values(array_unique($codes)), -20));
+                delete_user_meta($user->ID, 'fajr_link_challenge');
+                delete_user_meta($user->ID, 'fajr_students_at'); // الفورمات تحدّث قائمة الطلاب
+                $flash = array('ok' => true, 'message' => fajr_portal_text('linked_ok'));
+                $go_to = sanitize_text_field($data['code']);
+            } elseif ($data['status'] === 'wrong_code') {
+                $flash = array('ok' => false, 'message' => sprintf(fajr_portal_text('wrong_code'), (int) $data['tries_left']));
+            } else {
+                delete_user_meta($user->ID, 'fajr_link_challenge');
+                $flash = array('ok' => false, 'message' => fajr_portal_text($data['status'] === 'too_many_tries' ? 'too_many' : 'expired'));
+            }
+        }
+    }
+    if ($flash) {
+        update_user_meta($user->ID, 'fajr_link_flash', $flash);
+    }
+    $url = remove_query_arg(array('fajr_link', 'fajr_student'));
+    wp_safe_redirect(($go_to !== '' ? add_query_arg('fajr_student', rawurlencode($go_to), $url) : $url) . '#fjp-link');
+    exit;
+}
+add_action('template_redirect', 'fajr_portal_handle_link_post', 5);
 
 /** محتوى البوابة من رد الخدمة. كل قسم = null معناه مصدره ماردش، فمابنعرضهوش */
 function fajr_portal_dashboard($data) {
@@ -589,6 +810,53 @@ function fajr_ff_current_code() {
     return is_user_logged_in() ? fajr_student_code_of(get_current_user_id()) : '';
 }
 
+// فورمات الدفع: لازم الطالب يكون عامل دخول وحسابه مربوط بكود طالب (أرقام الفورمات بفاصلة)
+if (!defined('FAJR_FF_LOGIN_REQUIRED_FORM_IDS')) {
+    define('FAJR_FF_LOGIN_REQUIRED_FORM_IDS', '4');
+}
+
+function fajr_ff_login_required($form) {
+    $id = is_object($form) && isset($form->id) ? (int) $form->id : (int) $form;
+    return in_array($id, array_map('intval', explode(',', (string) FAJR_FF_LOGIN_REQUIRED_FORM_IDS)), true);
+}
+
+/**
+ * كود الطالب اللي عامل دخول، ولو حسابه لسه ماتربطش بنحاول نربطه دلوقتي بالإيميل (نفس اللي البوابة بتعمله في أول زيارة).
+ * مرة واحدة بس في الطلب الواحد.
+ */
+function fajr_ff_code_linking_now() {
+    static $tried = false;
+    $code = fajr_ff_current_code();
+    if ($code !== '' || $tried || !is_user_logged_in()) {
+        return $code;
+    }
+    $tried = true;
+    fajr_portal_fetch(wp_get_current_user()); // بيحفظ الكود على الحساب لو الطالب اتلقى
+    return fajr_ff_current_code();
+}
+
+function fajr_ff_login_message() {
+    $back = isset($_SERVER['HTTP_REFERER']) ? esc_url_raw(wp_unslash($_SERVER['HTTP_REFERER'])) : home_url('/');
+    if (!is_user_logged_in()) {
+        return 'Please log in to your student account before paying (Student Portal): ' . wp_login_url($back);
+    }
+    return 'Your account is not linked to a student record yet. Please contact us at info@fajr.com before paying.';
+}
+
+// قبل الدفع (Fluent Forms بيتحقق قبل ما يروح لـ Stripe): مفيش دخول أو حساب مش مربوط = مرفوض برسالة
+$fajr_ff_validate = function ($errors, $formData = array(), $form = null, $fields = array()) {
+    if (!fajr_ff_login_required($form)) {
+        return $errors;
+    }
+    if (fajr_ff_code_linking_now() === '') {
+        $errors = is_array($errors) ? $errors : array();
+        $errors[FAJR_STUDENT_CODE_FIELD] = array('fajr_login' => fajr_ff_login_message());
+    }
+    return $errors;
+};
+add_filter('fluentform/validation_errors', $fajr_ff_validate, 10, 4);
+add_filter('fluentform_validation_errors', $fajr_ff_validate, 10, 4);
+
 // يظهر في قائمة الـ SmartCodes في محرر الفورم
 $fajr_ff_smartcodes = function ($groups) {
     if (is_array($groups) && isset($groups[0]['shortcodes']) && is_array($groups[0]['shortcodes'])) {
@@ -610,10 +878,16 @@ $fajr_ff_render = function ($data, $form = null) {
     if (!is_array($data) || !isset($data['attributes']['name']) || $data['attributes']['name'] !== FAJR_STUDENT_CODE_FIELD) {
         return $data;
     }
-    $code = fajr_ff_current_code();
+    $code = fajr_ff_login_required($form) ? fajr_ff_code_linking_now() : fajr_ff_current_code();
     if ($code !== '') {
         $data['attributes']['value'] = $code;
         $data['attributes']['readonly'] = 'readonly';
+    } elseif (fajr_ff_login_required($form)) {
+        // فورم دفع: الخانة مقفولة وفيها التعليمات، والإرسال هيترفض برسالة واضحة
+        $data['attributes']['value'] = '';
+        $data['attributes']['readonly'] = 'readonly';
+        $data['attributes']['placeholder'] = is_user_logged_in()
+            ? 'Account not linked to a student - contact info@fajr.com' : 'Log in first (Student Portal)';
     } else {
         unset($data['attributes']['readonly']); // الزائر لازم يقدر يكتب
     }
@@ -721,3 +995,129 @@ add_filter('do_shortcode_tag', function ($output, $tag) {
     }
     return $output;
 }, 10, 2);
+
+
+// =====================================================================
+// فورم الدفع لأكتر من طالب (ولي أمر): كبسولات "Pay for" + مبلغ لكل طالب
+// =====================================================================
+// في Fluent Forms (فورم الدفع):
+//   - Checkbox اسمه pay_for، اختياراته قيمها 1..5 (العناوين بتتغير تلقائيًا لأسماء طلاب الحساب، والزيادة بتختفي)
+//   - Custom Payment Amount لكل خانة: amount_1 .. amount_5، كل واحد يظهر بشرط إن pay_for فيه رقمه
+// عند الإرسال بنحوّل الاختيارات لأكواد الطلاب ونحفظها في fajr_allocations، وسنيبت المدفوعات بيبعتها لـ Odoo كرصيد لكل طالب.
+if (!defined('FAJR_FF_PAY_FOR_FIELD')) {
+    define('FAJR_FF_PAY_FOR_FIELD', 'pay_for');
+}
+if (!defined('FAJR_FF_AMOUNT_PREFIX')) {
+    define('FAJR_FF_AMOUNT_PREFIX', 'amount_');
+}
+
+function fajr_ff_account_students() {
+    return is_user_logged_in() ? fajr_portal_students_of(wp_get_current_user()) : array();
+}
+
+// كبسولات الطلاب: العنوان = اسم الطالب، والاختيارات اللي مالهاش طالب بتتشال
+$fajr_ff_render_pay_for = function ($data, $form = null) {
+    if (!is_array($data) || !isset($data['attributes']['name']) || $data['attributes']['name'] !== FAJR_FF_PAY_FOR_FIELD
+        || !fajr_ff_login_required($form)) {
+        return $data;
+    }
+    $students = fajr_ff_account_students();
+    if (isset($data['settings']['advanced_options']) && is_array($data['settings']['advanced_options'])) {
+        $options = array();
+        foreach ($data['settings']['advanced_options'] as $option) {
+            $slot = isset($option['value']) ? (int) $option['value'] : 0;
+            if ($slot >= 1 && isset($students[$slot - 1])) {
+                $option['label'] = $students[$slot - 1]['name'] !== '' ? $students[$slot - 1]['name'] : $students[$slot - 1]['code'];
+                $options[] = $option;
+            }
+        }
+        $data['settings']['advanced_options'] = $options;
+    }
+    if (isset($data['options']) && is_array($data['options'])) { // شكل الإصدارات القديمة: value => label
+        $options = array();
+        foreach ($data['options'] as $value => $label) {
+            $slot = (int) $value;
+            if ($slot >= 1 && isset($students[$slot - 1])) {
+                $options[$value] = $students[$slot - 1]['name'] !== '' ? $students[$slot - 1]['name'] : $students[$slot - 1]['code'];
+            }
+        }
+        $data['options'] = $options;
+    }
+    return $data;
+};
+add_filter('fluentform/rendering_field_data_input_checkbox', $fajr_ff_render_pay_for, 10, 2);
+add_filter('fluentform_rendering_field_data_input_checkbox', $fajr_ff_render_pay_for, 10, 2);
+
+// عنوان خانة المبلغ: "Amount for <اسم الطالب>"
+$fajr_ff_render_amount = function ($data, $form = null) {
+    if (!is_array($data) || !isset($data['attributes']['name']) || !fajr_ff_login_required($form)) {
+        return $data;
+    }
+    $name = (string) $data['attributes']['name'];
+    if (strpos($name, FAJR_FF_AMOUNT_PREFIX) !== 0) {
+        return $data;
+    }
+    $slot = (int) substr($name, strlen(FAJR_FF_AMOUNT_PREFIX));
+    $students = fajr_ff_account_students();
+    if ($slot >= 1 && isset($students[$slot - 1]) && isset($data['settings'])) {
+        $who = $students[$slot - 1]['name'] !== '' ? $students[$slot - 1]['name'] : $students[$slot - 1]['code'];
+        $data['settings']['label'] = 'Amount for ' . $who;
+    }
+    return $data;
+};
+add_filter('fluentform/rendering_field_data_custom_payment_component', $fajr_ff_render_amount, 10, 2);
+add_filter('fluentform_rendering_field_data_custom_payment_component', $fajr_ff_render_amount, 10, 2);
+
+/**
+ * التوزيع من بيانات الفورم: array of array(student_code, amount) أو رسالة خطأ (string).
+ * لو الفورم مافيهوش pay_for (فورم لطالب واحد) بيرجع null.
+ */
+function fajr_ff_allocations($formData) {
+    if (!is_array($formData) || !array_key_exists(FAJR_FF_PAY_FOR_FIELD, $formData)) {
+        return null;
+    }
+    $students = fajr_ff_account_students();
+    $slots = array_unique(array_map('intval', (array) $formData[FAJR_FF_PAY_FOR_FIELD]));
+    $allocations = array();
+    foreach ($slots as $slot) {
+        if ($slot < 1 || !isset($students[$slot - 1])) {
+            return 'Please choose the student(s) you are paying for again.';
+        }
+        $raw = isset($formData[FAJR_FF_AMOUNT_PREFIX . $slot]) ? $formData[FAJR_FF_AMOUNT_PREFIX . $slot] : '';
+        $raw = is_scalar($raw) ? str_replace(array(',', ' '), '', (string) $raw) : '';
+        if (!is_numeric($raw) || (float) $raw <= 0) {
+            return 'Please enter the amount for ' . ($students[$slot - 1]['name'] !== '' ? $students[$slot - 1]['name'] : $students[$slot - 1]['code']) . '.';
+        }
+        $allocations[] = array('student_code' => $students[$slot - 1]['code'], 'amount' => round((float) $raw, 2));
+    }
+    return $allocations ? $allocations : 'Please choose at least one student to pay for.';
+}
+
+$fajr_ff_validate_pay_for = function ($errors, $formData = array(), $form = null, $fields = array()) {
+    if (!fajr_ff_login_required($form) || !is_user_logged_in()) {
+        return $errors; // التحقق من الدخول في $fajr_ff_validate
+    }
+    $allocations = fajr_ff_allocations($formData);
+    if (is_string($allocations)) {
+        $errors = is_array($errors) ? $errors : array();
+        $errors[FAJR_FF_PAY_FOR_FIELD] = array('fajr_pay_for' => $allocations);
+    }
+    return $errors;
+};
+add_filter('fluentform/validation_errors', $fajr_ff_validate_pay_for, 11, 4);
+add_filter('fluentform_validation_errors', $fajr_ff_validate_pay_for, 11, 4);
+
+// عند الحفظ: الأكواد الحقيقية للطلاب اللي اتدفع لهم (سنيبت المدفوعات بيقراها بعد ما الدفع يتم)
+$fajr_ff_store_allocations = function ($formData, $formId = null, $inputConfigs = null) {
+    if (!fajr_ff_login_required($formId) || !is_user_logged_in()) {
+        return $formData;
+    }
+    $allocations = fajr_ff_allocations($formData);
+    if (is_array($allocations)) {
+        $formData['fajr_allocations'] = wp_json_encode($allocations);
+        $formData[FAJR_STUDENT_CODE_FIELD] = $allocations[0]['student_code'];
+    }
+    return $formData;
+};
+add_filter('fluentform/insert_response_data', $fajr_ff_store_allocations, 20, 3);
+add_filter('fluentform_insert_response_data', $fajr_ff_store_allocations, 20, 3);

@@ -2,8 +2,8 @@
 /**
  * WPCode Snippet: تسجيل مدفوعات WooCommerce و Fluent Forms (Stripe) في Odoo
  *
- * Fluent Forms (فورم دفع المصروفات، رقم 4): بعد ما الدفعة تبقى Paid بيتبعت للخدمة: سطر "مصروفات الدراسة - الكورس"
- * وسطر "رسوم الدفع الأونلاين"، على كود الطالب اللي في خانة student_code. النتيجة بتتسجل في سجل الإدخال (Entry logs).
+ * Fluent Forms (فورم دفع المصروفات، رقم 4): بعد ما الدفعة تبقى Paid بتتبعت للخدمة كـ **رصيد** على حساب كل طالب
+ * اتدفع له (دفعة مسودة لكل طالب، من غير فاتورة مصروفات)، ورسوم الدفع الأونلاين فاتورة صغيرة. النتيجة في سجل الإدخال.
  *
  * - بيضيف خانة "كود الطالب" إلزامية في صفحة الدفع (Checkout الكلاسيكي). الطالب اللي عامل دخول وكوده محفوظ على حسابه
  *   (من البوابة أو من فورم التسجيل) مابيكتبوش: الكود المحفوظ هو اللي بيتسجل بيه دايمًا.
@@ -231,38 +231,47 @@ function fajr_ff_amount($raw) {
     return is_numeric($raw) ? round((float) $raw, 2) : 0.0;
 }
 
-/** محتوى الدفعة بالشكل اللي الخدمة مستنياه */
+/**
+ * محتوى الدفعة بالشكل اللي الخدمة مستنياه: رصيد على حساب كل طالب (kind=credit، من غير فاتورة مصروفات).
+ * فورم لأكتر من طالب: fajr_allocations (اتحفظت وقت الإرسال من الطلاب المربوطين بالحساب).
+ * فورم لطالب واحد: كود student_code ومبلغ المصروفات.
+ */
 function fajr_ff_payload($submission) {
     $data   = json_decode((string) $submission->response, true);
     $data   = is_array($data) ? $data : array();
     $course = isset($data[FAJR_FF_COURSE_FIELD]) && is_scalar($data[FAJR_FF_COURSE_FIELD])
         ? sanitize_text_field((string) $data[FAJR_FF_COURSE_FIELD]) : '';
-    $fees   = fajr_ff_amount(isset($data[FAJR_FF_FEES_FIELD]) ? $data[FAJR_FF_FEES_FIELD] : '');
     $online = fajr_ff_amount(isset($data[FAJR_FF_ONLINE_FEE_FIELD]) ? $data[FAJR_FF_ONLINE_FEE_FIELD] : '');
     $total  = round(((float) $submission->payment_total) / 100, 2); // Fluent Forms بيخزن المبلغ بالسنت
 
-    $lines = array();
-    if ($fees > 0) {
-        $lines[] = array('code' => '', 'name' => 'Studying fees' . ($course !== '' ? ' - ' . $course : ''),
-                         'quantity' => 1, 'unit_price' => $fees);
+    $allocations = array();
+    $stored = isset($data['fajr_allocations']) && is_string($data['fajr_allocations']) ? json_decode($data['fajr_allocations'], true) : null;
+    if (is_array($stored)) {
+        foreach ($stored as $item) {
+            if (is_array($item) && !empty($item['student_code']) && isset($item['amount'])) {
+                $allocations[] = array('student_code' => fajr_pay_clean_code($item['student_code']),
+                                       'amount' => round((float) $item['amount'], 2), 'note' => $course);
+            }
+        }
     }
-    if ($online > 0) {
-        $lines[] = array('code' => '', 'name' => 'Online payment fee', 'quantity' => 1, 'unit_price' => $online);
-    }
-    if (!$lines) {
-        $lines[] = array('code' => '', 'name' => 'Studying fees' . ($course !== '' ? ' - ' . $course : ''),
-                         'quantity' => 1, 'unit_price' => $total);
+    if (!$allocations) {
+        $fees = fajr_ff_amount(isset($data[FAJR_FF_FEES_FIELD]) ? $data[FAJR_FF_FEES_FIELD] : '');
+        $allocations[] = array(
+            'student_code' => fajr_pay_clean_code(isset($data[FAJR_STUDENT_CODE_FIELD]) ? $data[FAJR_STUDENT_CODE_FIELD] : ''),
+            'amount'       => $fees > 0 ? $fees : round($total - $online, 2),
+            'note'         => $course,
+        );
     }
     return array(
-        'source'       => 'fluentforms',
-        'kind'         => 'registration',
-        'order_id'     => (string) (int) $submission->id,
-        'student_code' => fajr_pay_clean_code(isset($data[FAJR_STUDENT_CODE_FIELD]) ? $data[FAJR_STUDENT_CODE_FIELD] : ''),
-        'currency'     => strtoupper((string) $submission->currency),
-        'total'        => $total,
-        'paid_at'      => function_exists('current_time') ? current_time('Y-m-d') : gmdate('Y-m-d'),
-        'gateway_ref'  => fajr_ff_charge_id((int) $submission->id),
-        'lines'        => $lines,
+        'source'      => 'fluentforms',
+        'kind'        => 'credit',
+        'order_id'    => (string) (int) $submission->id,
+        'currency'    => strtoupper((string) $submission->currency),
+        'total'       => $total,
+        'paid_at'     => function_exists('current_time') ? current_time('Y-m-d') : gmdate('Y-m-d'),
+        'gateway_ref' => fajr_ff_charge_id((int) $submission->id),
+        'fee'         => $online,
+        'allocations' => $allocations,
     );
 }
 
@@ -317,8 +326,10 @@ function fajr_ff_send_payment($submission_id) {
 
     if ($code === 200) {
         update_option($state_key, 'done', false);
+        $ids = isset($data['payment_ids']) ? implode(', ', array_map('intval', (array) $data['payment_ids'])) : (int) $data['payment_id'];
         fajr_ff_entry_log($submission, 'success', 'Recorded in Odoo',
-            'Draft invoice ' . (int) $data['invoice_id'] . ' and payment ' . (int) $data['payment_id'] . ' for the accountant to review.'
+            'Draft payment(s) ' . $ids . ' as credit on the student account(s)'
+            . (!empty($data['invoice_id']) ? ', online fee invoice ' . (int) $data['invoice_id'] : '') . ', for the accountant to review.'
             . (!empty($data['warnings']) ? ' Check: ' . sanitize_text_field(implode('; ', (array) $data['warnings'])) : ''));
         return;
     }

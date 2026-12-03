@@ -128,6 +128,39 @@ After a Stripe payment the order gets a note: *Recorded in Odoo as a draft (invo
 - The portal page is found automatically (the published page containing `[fajr_student_portal]`); to force it:
   `define('FAJR_PORTAL_PAGE_URL', 'https://fajr.com/…/');`.
 
+## Several students per account (parents) and linking by confirmation code
+
+- All students on the account's email (e.g. siblings) are shown as **capsules** at the top of the portal; the active
+  one is filled in, the others are links (`?fajr_student=<code>`).
+- **+ Add a student**: the parent types the child's student code; a 6-digit code is emailed to the child's email in
+  Odoo; once entered, the code is saved on the account (`fajr_linked_codes` user meta, only from the service's answer)
+  and the child appears as a capsule. A code alone never gives access. Parents whose own email is not a student see
+  the same panel under the "not found" message.
+- The list of the account's students is cached in the `fajr_students` user meta (refreshed hourly) for the forms.
+
+## Fee payment form for several students
+
+Payments from the fee form are recorded as **credit** on each student's account (no fees invoice; the staff invoice
+is settled from the credit later in Odoo). In Fluent Forms (form 4):
+1. Checkbox field, *Name Attribute* `pay_for`, options with **values** `1`, `2`, `3`, `4`, `5` (any labels: the
+   snippet replaces them with the account's students' names and hides options without a student).
+2. Five *Custom Payment Amount* fields named `amount_1` … `amount_5`; each with conditional logic
+   *show if `pay_for` contains `1`* (… `2`, …). Their labels become "Amount for <name>".
+3. The online fee field (`custom-payment-amount_1`): calculation = 2.5 % of `amount_1 + … + amount_5`.
+4. The `student_code` field can be removed (it is filled with the first selected student automatically).
+On submission the selected students' codes and amounts are stored in the entry (`fajr_allocations`), and the payment
+is sent as one credit per student.
+
+## Payment forms require a linked student account
+
+For the forms in `FAJR_FF_LOGIN_REQUIRED_FORM_IDS` (default `'4'`, the fee payment form):
+- not logged in → the submission is refused **before** Stripe with "Please log in to your student account" and a
+  login link that returns to the form; the code field is locked and says *Log in first*;
+- logged in but the account has no saved code → the snippet links it on the spot by email (same as a first portal
+  visit); if no student is found, the submission is refused ("contact info@fajr.com");
+- linked → the saved code is filled in, read-only, and enforced.
+For a friendlier page, also tick Fluent Forms → the form → Settings → *Restrictions* → *Require user to be logged in*.
+
 ## Student code in Fluent Forms
 
 The portal snippet also adds, for any Fluent Forms form:

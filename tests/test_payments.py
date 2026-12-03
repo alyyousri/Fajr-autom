@@ -76,7 +76,8 @@ class FakeOdoo:
         if key == ("product.product", "search_read"):
             return [p for p in self.products if p["default_code"] in args[0][0][2]]
         if key == ("account.payment", "search_read"):
-            return list(self.payments)
+            comm = [d[2] for d in args[0] if isinstance(d, list) and d[0] == "communication"]
+            return [p for p in self.payments if not comm or p.get("communication") == comm[0]]
         if key == ("account.payment.method", "search_read"):
             return [{"id": 1}]
         if method == "create":
@@ -85,7 +86,7 @@ class FakeOdoo:
             if model == "account.move":
                 self.invoices.append({"id": new_id})
             if model == "account.payment":
-                self.payments.append({"id": new_id})
+                self.payments.append({"id": new_id, "communication": args[0].get("communication")})
             return new_id
         raise AssertionError(f"unexpected call {key}")
 
@@ -208,6 +209,76 @@ class RecordPaymentTests(unittest.TestCase):
                         lines=[{"code": "", "name": "Registration", "quantity": 1, "unit_price": 350}])
         self.assertEqual(str(ctx.exception), "no_income_account")
         self.assertEqual(self.odoo.created, [])
+
+
+CREDIT = {
+    "source": "fluentforms", "kind": "credit", "order_id": "812", "currency": "USD", "total": 307.5,
+    "paid_at": "2026-12-03", "gateway_ref": "pi_9", "fee": 7.5,
+    "allocations": [{"student_code": "FM-2005-NCR-001634", "amount": 150, "note": "Level 3"},
+                    {"student_code": "MA-2026-[BRO4] ONL-037526", "amount": 150, "note": ""}],
+}
+
+
+class RecordCreditTests(unittest.TestCase):
+    def setUp(self):
+        self.odoo = FakeOdoo()
+        self.odoo.students.append({"id": 8, "partner_id": [80, "Laila"], "branch": [4, "[BRO4] ONL"],
+                                   O.STUDENT_CODE_FIELD: "MA-2026-[BRO4] ONL-037526"})
+        self.odoo.branches[4] = {"id": 4, "code": "BRO4", "company_id": False}
+        patcher = mock.patch.object(O, "_get_connection", return_value=(1, self.odoo))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def record(self, **changes):
+        data = copy.deepcopy(CREDIT)
+        data.update(changes)
+        return PS.record_payment(PS.parse_payment(data))
+
+    def test_one_payment_per_student_and_a_fee_invoice_no_fees_invoice(self):
+        result = self.record()
+        [fee_invoice] = self.odoo.created_of("account.move")
+        lines = [vals for _, _, vals in fee_invoice["invoice_line_ids"]]
+        self.assertEqual([(l["name"], l["price_unit"]) for l in lines], [("Online payment fee", 7.5)])
+        self.assertEqual((fee_invoice["partner_id"], fee_invoice["journal_id"], fee_invoice["invoice_origin"]), (70, 1, "FF-812"))
+        first, second = self.odoo.created_of("account.payment")
+        # الأول: مصروفاته + الرسوم، مربوط بفاتورة الرسوم (الباقي رصيد). التاني: رصيد بس
+        self.assertEqual((first["partner_id"], first["amount"], first["invoice_ids"]), (70, 157.5, [(6, 0, [result["invoice_id"]])]))
+        self.assertEqual((second["partner_id"], second["amount"]), (80, 150.0))
+        self.assertNotIn("invoice_ids", second)
+        self.assertEqual(second["analytic_account_id"], 4)
+        self.assertEqual(first["communication"], "FF-812 Stripe pi_9 FM-2005-NCR-001634 - Level 3")
+        self.assertEqual(result["payment_ids"], [p["id"] for p in self.odoo.payments])
+        self.assertEqual(result["warnings"], [])
+        self.assertFalse(result["already_recorded"])
+
+    def test_repeat_creates_nothing(self):
+        self.record()
+        count = len(self.odoo.created)
+        self.assertTrue(self.record()["already_recorded"])
+        self.assertEqual(len(self.odoo.created), count)
+
+    def test_without_fee_no_invoice_at_all(self):
+        result = self.record(fee=0, total=150, allocations=[CREDIT["allocations"][1]])
+        self.assertIsNone(result["invoice_id"])
+        self.assertEqual(self.odoo.created_of("account.move"), [])
+        [payment] = self.odoo.created_of("account.payment")
+        self.assertNotIn("invoice_ids", payment)
+
+    def test_any_unknown_student_writes_nothing(self):
+        bad = copy.deepcopy(CREDIT["allocations"])
+        bad[1]["student_code"] = "MA-2026-[BRO4] ONL-099999"
+        with self.assertRaises(PS.PaymentRecordError):
+            self.record(allocations=bad)
+        self.assertEqual(self.odoo.created, [])
+
+    def test_bad_credit_payloads(self):
+        for change in ({"allocations": []}, {"allocations": [{"student_code": "C-123", "amount": 0}]},
+                       {"allocations": [CREDIT["allocations"][0], CREDIT["allocations"][0]]},
+                       {"allocations": [{"student_code": "", "amount": 5}]}):
+            data = copy.deepcopy(CREDIT)
+            data.update(change)
+            with self.assertRaises(PS.PaymentInputError, msg=change):
+                PS.parse_payment(data)
 
 
 class ParsePaymentTests(unittest.TestCase):
