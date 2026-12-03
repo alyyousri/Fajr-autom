@@ -1078,6 +1078,14 @@ function fajr_ff_allocations($formData) {
     }
     $students = fajr_ff_account_students();
     $slots = array_unique(array_map('intval', (array) $formData[FAJR_FF_PAY_FOR_FIELD]));
+    // مبلغ لطالب مش مختار كان هيتدفع من غير ما يتسجل لحد: نرفضه (لو شروط ظهور الخانات في الفورم ناقصة)
+    for ($slot = 1; $slot <= 10; $slot++) {
+        $raw = isset($formData[FAJR_FF_AMOUNT_PREFIX . $slot]) ? $formData[FAJR_FF_AMOUNT_PREFIX . $slot] : '';
+        $raw = is_scalar($raw) ? str_replace(array(',', ' '), '', (string) $raw) : '';
+        if (!in_array($slot, $slots, true) && is_numeric($raw) && (float) $raw > 0) {
+            return 'You entered an amount for a student you did not select. Please select the student or clear the amount.';
+        }
+    }
     $allocations = array();
     foreach ($slots as $slot) {
         if ($slot < 1 || !isset($students[$slot - 1])) {

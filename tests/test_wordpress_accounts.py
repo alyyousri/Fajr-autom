@@ -385,7 +385,8 @@ class WordPressAccountTests(unittest.TestCase):
             "$GLOBALS['meta']['missing'] = $fajr_ff_validate_pay_for(array(), array('pay_for' => array('2'), 'amount_2' => ''), $form, array());\n"
             "$GLOBALS['meta']['bad_slot'] = $fajr_ff_validate_pay_for(array(), array('pay_for' => array('3'), 'amount_3' => '9'), $form, array());\n"
             "$GLOBALS['meta']['none'] = $fajr_ff_validate_pay_for(array(), array('pay_for' => array()), $form, array());\n"
-            "$GLOBALS['meta']['good'] = $fajr_ff_validate_pay_for(array(), array('pay_for' => array('1'), 'amount_1' => '5'), $form, array());\n")
+            "$GLOBALS['meta']['good'] = $fajr_ff_validate_pay_for(array(), array('pay_for' => array('1'), 'amount_1' => '5'), $form, array());\n"
+            "$GLOBALS['meta']['stray'] = $fajr_ff_validate_pay_for(array(), array('pay_for' => array('2'), 'amount_1' => '50', 'amount_2' => '5'), $form, array());\n")
         self.assertEqual(json.loads(meta["ok"]["fajr_allocations"]),
                          [{"student_code": "B-2", "amount": 1250}, {"student_code": "A-1", "amount": 100}])
         self.assertEqual(meta["ok"]["student_code"], "B-2")
@@ -393,6 +394,7 @@ class WordPressAccountTests(unittest.TestCase):
         self.assertIn("choose the student", meta["bad_slot"]["pay_for"]["fajr_pay_for"])
         self.assertIn("at least one", meta["none"]["pay_for"]["fajr_pay_for"])
         self.assertEqual(meta["good"], [])
+        self.assertIn("did not select", meta["stray"]["pay_for"]["fajr_pay_for"])
 
 
 if __name__ == "__main__":
