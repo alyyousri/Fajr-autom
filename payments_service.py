@@ -39,7 +39,8 @@ SALE_JOURNALS = {
 BOOKS_CATEGORY = os.getenv("PAYMENT_BOOKS_CATEGORY", "كتب").strip() or "كتب"
 # بادئة رقم الطلب في invoice_origin حسب المصدر
 SOURCES = {"woocommerce": "WC", "fluentforms": "FF"}
-KINDS = tuple(SALE_JOURNALS)
+KINDS = tuple(SALE_JOURNALS) + ("credit",)
+MAX_ALLOCATIONS = 10  # أقصى عدد طلاب في دفعة واحدة
 
 MAX_LINES = 100
 _CODE_RE = re.compile(r"^[\w\- \[\]؀-ۿ]{3,60}$")  # كود الطالب: حروف/أرقام/شرطة/مسافة وحروف عربية
@@ -102,6 +103,8 @@ def parse_payment(data):
     order_id = _text(data.get("order_id"), 40)
     if not _ORDER_RE.match(order_id):
         raise PaymentInputError("bad_order_id")
+    if kind == "credit":
+        return _parse_credit(data, source, order_id)
     student_code = re.sub(r"\s+", " ", _text(data.get("student_code"), 80))
     if not _CODE_RE.match(student_code):
         raise PaymentInputError("bad_student_code")
@@ -146,6 +149,55 @@ def parse_payment(data):
     }
 
 
+def _common_fields(data):
+    currency = _text(data.get("currency"), 10).upper()
+    if not _CURRENCY_RE.match(currency):
+        raise PaymentInputError("bad_currency")
+    paid_at = _text(data.get("paid_at"), 10)
+    if not re.match(r"^\d{4}-\d{2}-\d{2}$", paid_at):
+        raise PaymentInputError("bad_paid_at")
+    total = _amount(data.get("total"))
+    if total <= 0:
+        raise PaymentInputError("bad_amount")
+    return currency, paid_at, total
+
+
+def _parse_credit(data, source, order_id):
+    """
+    دفعة مصروفات = رصيد على حساب الطالب (من غير فاتورة)، لطالب واحد أو أكتر في نفس الدفعة:
+      allocations: [{student_code, amount, note}]   fee: رسوم الدفع الأونلاين (إيراد للمركز، مش رصيد للطالب)
+    """
+    currency, paid_at, total = _common_fields(data)
+    raw = data.get("allocations")
+    if not isinstance(raw, list) or not raw or len(raw) > MAX_ALLOCATIONS:
+        raise PaymentInputError("bad_allocations")
+    allocations, seen = [], set()
+    for item in raw:
+        if not isinstance(item, dict):
+            raise PaymentInputError("bad_allocations")
+        code = re.sub(r"\s+", " ", _text(item.get("student_code"), 80))
+        if not _CODE_RE.match(code):
+            raise PaymentInputError("bad_student_code")
+        amount = _amount(item.get("amount"))
+        if amount <= 0 or code.upper() in seen:
+            raise PaymentInputError("bad_allocations")
+        seen.add(code.upper())
+        allocations.append({"student_code": code, "amount": amount, "note": _text(item.get("note"), 120)})
+    fee = _amount(data.get("fee", 0))
+    return {
+        "source": source,
+        "kind": "credit",
+        "origin": f"{SOURCES[source]}-{order_id}",
+        "currency": currency,
+        "total": total,
+        "paid_at": paid_at,
+        "gateway_ref": _text(data.get("gateway_ref"), 100),
+        "allocations": allocations,
+        "fee": fee,
+        "allocations_total": round(sum(a["amount"] for a in allocations) + fee, 2),
+    }
+
+
 def _call(models, uid, model, method, args, kwargs=None):
     return models.execute_kw(odoo.ODOO_DB, uid, odoo.ODOO_PASSWORD, model, method, args, kwargs or {})
 
@@ -160,6 +212,8 @@ def record_payment(payment):
       {"invoice_id", "payment_id", "already_recorded", "warnings": [...]}
     بيرمي PaymentRecordError لو مش هينفع يتسجل (والطلب يتراجع يدويًا)، وأي استثناء تاني = Odoo مش متاح.
     """
+    if payment.get("kind") == "credit":
+        return record_credit(payment)
     uid, models = odoo._get_connection()
     warnings = []
 
@@ -350,7 +404,8 @@ def _create_invoice(models, uid, payment, student, partner_id, journal_id, compa
                  {"context": {"default_type": "out_invoice", "allowed_company_ids": [company_id]}})
 
 
-def _create_payment(models, uid, payment, partner_id, invoice_id, company_id, currency_id):
+def _create_payment(models, uid, payment, partner_id, invoice_id, company_id, currency_id,
+                    amount=None, communication=None, analytic_id=None):
     methods = _call(models, uid, "account.payment.method", "search_read",
                     [[["code", "=", "manual"], ["payment_type", "=", "inbound"]]], {"fields": ["id"], "limit": 1})
     if not methods:
@@ -359,13 +414,92 @@ def _create_payment(models, uid, payment, partner_id, invoice_id, company_id, cu
         "payment_type": "inbound",
         "partner_type": "customer",
         "partner_id": partner_id,
-        "amount": payment["total"],
+        "amount": payment["total"] if amount is None else amount,
         "currency_id": currency_id,
         "journal_id": STRIPE_JOURNAL_ID,
         "payment_method_id": methods[0]["id"],
         "payment_date": payment["paid_at"],
-        "communication": _communication(payment),
-        "invoice_ids": [(6, 0, [invoice_id])],
+        "communication": communication or _communication(payment),
     }
+    if invoice_id:
+        vals["invoice_ids"] = [(6, 0, [invoice_id])]
+    if analytic_id:
+        vals["analytic_account_id"] = analytic_id
     return _call(models, uid, "account.payment", "create", [vals],
                  {"context": {"allowed_company_ids": [company_id]}})
+
+
+def record_credit(payment):
+    """
+    دفعة مصروفات من ووردبريس = **رصيد** على حساب كل طالب (دفعة مسودة لكل طالب في دفتر Stripe، من غير فاتورة).
+    لما الموظف يرحّل فاتورة الطالب بعدين، Odoo بيعرض الرصيد جنبها (Outstanding credits) ويتسدد بضغطة.
+    رسوم الدفع الأونلاين إيراد للمركز: فاتورة صغيرة بيها على أول طالب، ودفعته بتغطيها والباقي يفضل رصيد.
+    إعادة نفس الدفعة مابتكررش حاجة (رقم الإدخال في invoice_origin والـ communication).
+    """
+    uid, models = odoo._get_connection()
+    warnings = []
+
+    fee_journal_id = SALE_JOURNALS["registration"]
+    journals = {j["id"]: j for j in _call(models, uid, "account.journal", "read",
+                                           [[fee_journal_id, STRIPE_JOURNAL_ID]],
+                                           {"fields": ["type", "company_id"]})}
+    fee_journal, bank_journal = journals.get(fee_journal_id), journals.get(STRIPE_JOURNAL_ID)
+    if not fee_journal or fee_journal.get("type") != "sale" or not bank_journal or bank_journal.get("type") != "bank":
+        raise PaymentRecordError("journal_misconfigured")
+    company_id = _one_id(bank_journal.get("company_id"))
+    if _one_id(fee_journal.get("company_id")) != company_id:
+        raise PaymentRecordError("journals_in_different_companies")
+    currencies = _call(models, uid, "res.currency", "search_read",
+                       [[["name", "=", payment["currency"]]]], {"fields": ["id"], "limit": 1})
+    if not currencies:
+        raise PaymentRecordError("currency_not_in_odoo")
+    currency_id = currencies[0]["id"]
+
+    # كل الطلاب لازم يتلقوا قبل ما نكتب أي حاجة (مافيش تسجيل نص دفعة)
+    resolved = []
+    for allocation in payment["allocations"]:
+        students = _find_students_by_code(models, uid, allocation["student_code"])
+        if len(students) != 1:
+            raise PaymentRecordError("student_not_found" if not students else "student_code_ambiguous")
+        partner_id = _one_id(students[0].get("partner_id"))
+        if not partner_id:
+            raise PaymentRecordError("student_has_no_partner")
+        code = students[0].get(odoo.STUDENT_CODE_FIELD) or allocation["student_code"]
+        resolved.append((allocation, students[0], partner_id, code))
+    if abs(payment["allocations_total"] - payment["total"]) > 0.01:
+        warnings.append(f"amounts_differ:{payment['allocations_total']}!={payment['total']}")
+
+    # رسوم الدفع الأونلاين: فاتورة على أول طالب
+    fee_invoice_id = None
+    if payment["fee"] > 0:
+        first_student, first_partner = resolved[0][1], resolved[0][2]
+        existing = _call(models, uid, "account.move", "search_read",
+                         [[["invoice_origin", "=", payment["origin"]], ["type", "=", "out_invoice"],
+                           ["state", "!=", "cancel"]]], {"fields": ["id"], "limit": 1})
+        if existing:
+            fee_invoice_id = existing[0]["id"]
+        else:
+            fee_only = dict(payment, kind="registration", total=payment["fee"], lines_total=payment["fee"],
+                            lines=[{"code": "", "name": "Online payment fee", "quantity": 1, "unit_price": payment["fee"]}])
+            fee_invoice_id = _create_invoice(models, uid, fee_only, first_student, first_partner, fee_journal_id,
+                                             company_id, currency_id, warnings)
+
+    payment_ids, created = [], 0
+    for index, (allocation, student, partner_id, code) in enumerate(resolved):
+        communication = f"{payment['origin']} Stripe {payment['gateway_ref']} {code}".replace("  ", " ").strip()
+        if allocation["note"]:
+            communication += f" - {allocation['note']}"
+        found = _call(models, uid, "account.payment", "search_read",
+                      [[["communication", "=", communication], ["state", "!=", "cancelled"]]], {"fields": ["id"], "limit": 1})
+        if found:
+            payment_ids.append(found[0]["id"])
+            continue
+        with_fee = index == 0 and fee_invoice_id
+        analytic_id = _branch_analytic(models, uid, student, company_id, warnings)
+        payment_ids.append(_create_payment(
+            models, uid, payment, partner_id, fee_invoice_id if with_fee else None, company_id, currency_id,
+            amount=round(allocation["amount"] + (payment["fee"] if with_fee else 0), 2),
+            communication=communication, analytic_id=analytic_id or None))
+        created += 1
+    return {"invoice_id": fee_invoice_id, "payment_id": payment_ids[0], "payment_ids": payment_ids,
+            "already_recorded": created == 0, "warnings": sorted(set(warnings))}

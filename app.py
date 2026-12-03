@@ -21,11 +21,13 @@ from flask import Flask, Response, jsonify, request
 
 # ===== Odoo Integration =====
 from odoo_service import (
-    create_odoo_student, find_students_for_portal, get_student_enrollments, get_student_invoices,
+    create_odoo_student, find_students_by_codes, find_students_for_portal, get_student_enrollments, get_student_invoices,
     get_student_results, get_student_upcoming_fees, normalize_gender,
 )
+import odoo_service
+import payments_service
 from payments_service import PaymentInputError, PaymentRecordError, parse_payment, record_payment
-from portal_tokens import verify_portal_token
+from portal_tokens import create_link_challenge, open_link_challenge, otp_matches, verify_portal_token
 from reset_tokens import create_token, verify_token
 
 load_dotenv()
@@ -834,10 +836,11 @@ def _portal_json(payload, status=200):
     return response
 
 
-def _portal_courses(email):
+def _portal_courses(email, student_code=""):
     """
     كورسات Moodle بتاعة الطالب. بيرجع (courses, problem):
     courses = لستة (فاضية لو مفيش حساب Moodle، زي طلاب الأون سايت)، problem = None | "unavailable" | "ambiguous"
+    لو كذا حساب Moodle على نفس الإيميل (إخوات): بنختار اللي idnumber بتاعه = كود الطالب، وإلا "ambiguous".
     """
     try:
         found = moodle_call("core_user_get_users", {
@@ -845,6 +848,8 @@ def _portal_courses(email):
             "criteria[0][value]": email,
         })
         matches = _exact_matches(found, email)
+        if len(matches) > 1 and student_code:
+            matches = [m for m in matches if _s(m.get("idnumber")) == student_code] or matches
         if len(matches) > 1:
             return None, "ambiguous"
         if not matches or matches[0].get("id") is None:
@@ -883,29 +888,28 @@ def portal_me():
         return _portal_json({"status": "forbidden"}, 403)
 
     email = claims["e"]
-    code = claims.get("c") or ""
+    wanted = claims.get("c") or ""
+    linked = claims.get("l") or []
     unavailable = []
 
-    # الطالب بيتحدد بكود الطالب المحفوظ على حساب ووردبريس (لو موجود)، وإلا بالإيميل (أول دخول).
-    # ووردبريس بيحفظ الكود اللي بيرجع هنا، فمن تاني زيارة كل حاجة بالكود.
-    student = None
+    # الطلاب اللي الحساب يقدر يشوفهم: كل طلاب الإيميل نفسه (إخوات على إيميل واحد) + الأكواد المربوطة بكود تأكيد.
+    # "c" بيختار واحد منهم بس، ومايدّيش صلاحية على كود مش في القائمة.
     try:
-        students = find_students_for_portal(email, code=code) if code else []
-        if code and not students:
-            logger.warning("Portal: the student code saved in WordPress was not found in Odoo; falling back to the email")
-        if not students:
-            students = find_students_for_portal(email)
+        students = find_students_for_portal(email)
+        if linked:
+            known = {item["odoo_id"] for item in students}
+            students += [item for item in find_students_by_codes(linked) if item["odoo_id"] not in known]
     except Exception as exc:  # Odoo واقع أو مش مضبوط: بنعرض الباقي
         logger.error("Portal: Odoo lookup failed (%s)", type(exc).__name__)
         students = None
         unavailable.append("odoo")
-    if students is not None and len(students) > 1:
-        logger.warning("Portal: %d Odoo students share the email %s", len(students), _mask_email(email))
-        return _portal_json({"status": "ambiguous"}, 409)
-    odoo_sections = {"enrollments": None, "results": None, "invoices": None, "upcoming_fees": None}
+
+    record = None
     if students:
-        record = students[0]
-        student = {key: record.get(key) for key in ("name", "code", "category", "gender")}
+        record = next((item for item in students if item["code"] and item["code"] == wanted), students[0])
+    student = {key: record.get(key) for key in ("name", "code", "category", "gender")} if record else None
+    odoo_sections = {"enrollments": None, "results": None, "invoices": None, "upcoming_fees": None}
+    if record:
         loaders = {
             "enrollments": lambda: get_student_enrollments(record["odoo_id"]),
             "results": lambda: get_student_results(record["odoo_id"]),
@@ -923,11 +927,11 @@ def portal_me():
         odoo_sections = {"enrollments": [], "results": [], "invoices": [], "upcoming_fees": []}
 
     # Moodle مافيهوش كود الطالب: بندور بإيميل الطالب في Odoo (اللي اتعمل بيه حساب Moodle)، وإلا بإيميل ووردبريس
-    moodle_email = (students[0].get("email") if students else "") or email
-    courses, problem = _portal_courses(moodle_email)
-    if problem == "ambiguous":
-        logger.warning("Portal: several Moodle accounts share the email %s", _mask_email(email))
-        return _portal_json({"status": "ambiguous"}, 409)
+    moodle_email = (record.get("email") if record else "") or email
+    courses, problem = _portal_courses(moodle_email, record["code"] if record else "")
+    if problem == "ambiguous":  # كذا حساب Moodle على الإيميل ومش عارفين أنهي: مابنعرضش القسم
+        logger.info("Portal: several Moodle accounts share the email %s", _mask_email(moodle_email))
+        courses = None
     if problem == "unavailable":
         unavailable.append("moodle")
 
@@ -937,14 +941,115 @@ def portal_me():
         logger.info("Portal: no Odoo student and no Moodle courses for %s", _mask_email(email))
         return _portal_json({"status": "not_linked"}, 404)
 
-    logger.info("Portal: served %s (wp user %s)", _mask_email(email), claims["u"])
+    logger.info("Portal: served %s (wp user %s, %d student(s))", _mask_email(email), claims["u"], len(students or []))
     return _portal_json({
         "status": "ok",
+        # كل الطلاب اللي الحساب يقدر يشوفهم (للكبسولات)، والمختار منهم في "student"
+        "students": [{key: item.get(key) for key in ("name", "code", "category", "gender")} for item in students or []],
         "student": student,
         **odoo_sections,
         "moodle_courses": courses,
         "unavailable": unavailable,
     })
+
+
+# =====================================================================
+# ربط طالب تاني بالحساب (ولي أمر لطفل بإيميل مختلف) بكود تأكيد على إيميل الطالب في Odoo
+# =====================================================================
+LINK_COOLDOWN_SECONDS = _int_env("LINK_COOLDOWN_SECONDS", "120")  # أقل فترة بين كودين لنفس الطالب
+LINK_MAX_TRIES = 5                                                  # محاولات إدخال الكود لكل تحدي
+_link_lock = threading.Lock()
+_last_link_otp = {}    # كود الطالب -> وقت آخر إرسال
+_link_attempts = {}    # nonce التحدي -> عدد المحاولات الغلط
+
+
+def _portal_claims():
+    if not PORTAL_SECRET:
+        return None, _portal_json({"status": "error", "message": "server_not_configured"}, 503)
+    claims = verify_portal_token(PORTAL_SECRET, request.headers.get("X-Portal-Token", ""))
+    if claims is None or not EMAIL_RE.match(claims["e"]):
+        return None, _portal_json({"status": "forbidden"}, 403)
+    return claims, None
+
+
+def _link_otp_body(otp, account_email):
+    return f"""{_WRAP_OPEN}
+        <h2>Fajr Student Portal</h2>
+        <p>Your verification code is:</p>
+        <p style="font-size: 28px; font-weight: bold; letter-spacing: 6px;"><span {_LTR}>{html.escape(otp)}</span></p>
+        <p>Someone signed in as <b><span {_LTR}>{html.escape(_mask_email(account_email))}</span></b> asked to see this
+        student's data in the Fajr Student Portal (for example a parent). Give them this code only if you agree.
+        It is valid for 15 minutes.</p>
+        <p>If you did not expect this, you can ignore this email. Questions: info@fajr.com</p>
+    </div>"""
+
+
+@app.route("/portal/link/start", methods=["POST"])
+def portal_link_start():
+    """
+    الحساب عايز يضيف طالب بكوده. بنبعت كود تأكيد من 6 أرقام لإيميل الطالب في Odoo، ونرجع تحدي موقّع لووردبريس.
+    الطالب مابيتربطش إلا لما صاحب الحساب يدخل الكود (/portal/link/confirm).
+    """
+    claims, error = _portal_claims()
+    if error:
+        return error
+    data = request.get_json(silent=True) or {}
+    typed = re.sub(r"\s+", " ", _s(data.get("code")))[:80]
+    if len(typed) < 3:
+        return _portal_json({"status": "error", "message": "bad_code"}, 400)
+    try:
+        uid, models = odoo_service._get_connection()
+        rows = payments_service._find_students_by_code(models, uid, typed)
+        matches = find_students_for_portal("", code=rows[0][odoo_service.STUDENT_CODE_FIELD]) if len(rows) == 1 else []
+    except Exception as exc:
+        logger.error("Portal link: Odoo lookup failed (%s)", type(exc).__name__)
+        return _portal_json({"status": "error", "message": "unavailable"}, 503)
+    if len(matches) != 1:
+        return _portal_json({"status": "not_found"}, 404)
+    student = matches[0]
+    if student["email"] and student["email"] == claims["e"]:
+        return _portal_json({"status": "already", "code": student["code"]})  # نفس الإيميل: ظاهر أصلًا
+    if not EMAIL_RE.match(student["email"] or ""):
+        return _portal_json({"status": "no_email"}, 422)
+
+    now = time.time()
+    with _link_lock:
+        if now - _last_link_otp.get(student["code"], 0) < LINK_COOLDOWN_SECONDS:
+            return _portal_json({"status": "cooldown"}, 429)
+        _last_link_otp[student["code"]] = now
+        for key in [k for k, t in _last_link_otp.items() if now - t > 3600]:
+            del _last_link_otp[key]
+    otp = f"{secrets.randbelow(1_000_000):06d}"
+    if not send_email(student["email"], student["name"], "Your Fajr Student Portal verification code",
+                      _link_otp_body(otp, claims["e"]), team_copy=False):
+        return _portal_json({"status": "error", "message": "email_failed"}, 502)
+    logger.info("Portal link: code sent to %s for wp user %s", _mask_email(student["email"]), claims["u"])
+    return _portal_json({
+        "status": "sent",
+        "challenge": create_link_challenge(PORTAL_SECRET, student["code"], claims["u"], otp),
+        "email_hint": _mask_email(student["email"]),
+    })
+
+
+@app.route("/portal/link/confirm", methods=["POST"])
+def portal_link_confirm():
+    """ووردبريس بيبعت التحدي + الكود اللي الشخص كتبه. لو صح بنرجع كود الطالب، وووردبريس يضيفه لأكواد الحساب"""
+    claims, error = _portal_claims()
+    if error:
+        return error
+    data = request.get_json(silent=True) or {}
+    payload = open_link_challenge(PORTAL_SECRET, _s(data.get("challenge")), claims["u"])
+    if payload is None:
+        return _portal_json({"status": "expired"}, 400)
+    with _link_lock:
+        if _link_attempts.get(payload["n"], 0) >= LINK_MAX_TRIES:
+            return _portal_json({"status": "too_many_tries"}, 429)
+        if not otp_matches(PORTAL_SECRET, payload, data.get("otp")):
+            _link_attempts[payload["n"]] = _link_attempts.get(payload["n"], 0) + 1
+            return _portal_json({"status": "wrong_code", "tries_left": LINK_MAX_TRIES - _link_attempts[payload["n"]]}, 400)
+        _link_attempts[payload["n"]] = LINK_MAX_TRIES  # التحدي مايتستخدمش تاني
+    logger.info("Portal link: wp user %s linked a student", claims["u"])
+    return _portal_json({"status": "linked", "code": payload["c"]})
 
 
 # =====================================================================

@@ -59,6 +59,14 @@ class PortalTokenTests(unittest.TestCase):
         for garbage in ("", "abc", "a.b.c", None, "....", f"{body}."):
             self.assertIsNone(P.verify_portal_token(SECRET, garbage))
 
+    def test_linked_codes_travel_in_the_signed_token(self):
+        claims = P.verify_portal_token(SECRET, P.create_portal_token(SECRET, EMAIL, 5, linked=[" A-1 ", "A-1", "B-2"]))
+        self.assertEqual(claims["l"], ["A-1", "B-2"])
+        self.assertEqual(P.verify_portal_token(SECRET, P.create_portal_token(SECRET, EMAIL, 5))["l"], [])
+        for bad in ("A-1", [5], [""], ["x"] * 21, ["y" * 81]):
+            body = P._b64(json.dumps({"e": EMAIL, "u": 5, "x": int(time.time()) + 60, "n": "t", "l": bad}).encode())
+            self.assertIsNone(P.verify_portal_token(SECRET, f"{body}.{P._sign(SECRET, body)}"), bad)
+
     def test_student_code_travels_in_the_signed_token(self):
         claims = P.verify_portal_token(SECRET, P.create_portal_token(SECRET, EMAIL, 5, code=" FM-1 "))
         self.assertEqual(claims["c"], "FM-1")
@@ -104,6 +112,7 @@ class PortalEndpointTests(WebhookTestCase):
         self.moodle.users = [MOODLE_USER]
         self.moodle.overrides["core_enrol_get_users_courses"] = COURSES
         self.find_students = mock.Mock(return_value=[dict(STUDENT)])
+        self.find_by_codes = mock.Mock(return_value=[])
         self.enrollments = mock.Mock(return_value=ENROLLMENTS)
         self.invoices = mock.Mock(return_value=INVOICES)
         self.fees = mock.Mock(return_value=FEES)
@@ -111,6 +120,7 @@ class PortalEndpointTests(WebhookTestCase):
         for patcher in (
             mock.patch.object(A, "PORTAL_SECRET", SECRET),
             mock.patch.object(A, "find_students_for_portal", self.find_students),
+            mock.patch.object(A, "find_students_by_codes", self.find_by_codes),
             mock.patch.object(A, "get_student_enrollments", self.enrollments),
             mock.patch.object(A, "get_student_invoices", self.invoices),
             mock.patch.object(A, "get_student_upcoming_fees", self.fees),
@@ -148,21 +158,47 @@ class PortalEndpointTests(WebhookTestCase):
         self.find_students.assert_called_once_with(EMAIL)
         self.assertEqual(self.moodle.call("core_enrol_get_users_courses")["userid"], 41)
 
-    def test_saved_student_code_is_used_before_the_email(self):
-        self.find_students.side_effect = lambda email, code=None: [dict(STUDENT, email="odoo@example.com")] if code else []
-        self.moodle.users = [dict(MOODLE_USER, email="odoo@example.com")]
-        data = self.get(token=P.create_portal_token(SECRET, EMAIL, 3, code="FM-2005-NCR-001634")).get_json()
+    def test_siblings_on_one_email_are_all_listed_and_c_picks_one(self):
+        brother = dict(STUDENT, odoo_id=8, partner_id=80, name="Omar Ali", code="FM-2007-NCR-001700", gender="male")
+        self.find_students.return_value = [dict(STUDENT), brother]
+        data = self.get().get_json()
         self.assertEqual(data["status"], "ok")
-        self.find_students.assert_called_once_with(EMAIL, code="FM-2005-NCR-001634")
-        # Moodle بإيميل الطالب في Odoo (اللي اتعمل بيه حساب Moodle)، مش إيميل ووردبريس
-        self.assertEqual(self.moodle.call("core_user_get_users")["criteria[0][value]"], "odoo@example.com")
-        self.assertEqual(len(data["moodle_courses"]), 2)
+        self.assertEqual([s["code"] for s in data["students"]], ["FM-2005-NCR-001634", "FM-2007-NCR-001700"])
+        self.assertEqual(data["student"]["code"], "FM-2005-NCR-001634")  # الأول افتراضيًا
+        data = self.get(token=P.create_portal_token(SECRET, EMAIL, 3, code="FM-2007-NCR-001700")).get_json()
+        self.assertEqual(data["student"]["name"], "Omar Ali")
+        self.invoices.assert_called_with(8, 80)
 
-    def test_unknown_saved_code_falls_back_to_the_email(self):
-        self.find_students.side_effect = lambda email, code=None: [] if code else [dict(STUDENT)]
-        data = self.get(token=P.create_portal_token(SECRET, EMAIL, 3, code="OLD-CODE")).get_json()
+    def test_linked_codes_add_children_on_other_emails(self):
+        child = dict(STUDENT, odoo_id=9, partner_id=90, name="Laila", code="MA-2026-[BRO4] ONL-037526", email="kid@x.com")
+        self.find_by_codes.return_value = [child]
+        token = P.create_portal_token(SECRET, EMAIL, 3, code=child["code"], linked=[child["code"]])
+        data = self.get(token=token).get_json()
+        self.find_by_codes.assert_called_once_with([child["code"]])
+        self.assertEqual(len(data["students"]), 2)
+        self.assertEqual(data["student"]["name"], "Laila")
+        self.assertEqual(self.moodle.call("core_user_get_users")["criteria[0][value]"], "kid@x.com")
+
+    def test_a_requested_code_alone_gives_no_access(self):
+        data = self.get(token=P.create_portal_token(SECRET, EMAIL, 3, code="VICTIM-CODE")).get_json()
+        self.find_by_codes.assert_not_called()
         self.assertEqual(data["student"]["code"], "FM-2005-NCR-001634")
-        self.assertEqual(self.find_students.call_args_list, [mock.call(EMAIL, code="OLD-CODE"), mock.call(EMAIL)])
+        self.assertNotIn("VICTIM-CODE", [s["code"] for s in data["students"]])
+
+    def test_several_moodle_accounts_hide_only_the_courses(self):
+        self.moodle.users = [MOODLE_USER, dict(MOODLE_USER, id=42)]
+        response = self.get()
+        self.assertEqual(response.status_code, 200)
+        data = response.get_json()
+        self.assertIsNone(data["moodle_courses"])
+        self.assertEqual(data["unavailable"], [])
+        self.assertEqual(data["invoices"], INVOICES)
+
+    def test_moodle_account_is_chosen_by_idnumber_among_siblings(self):
+        self.moodle.users = [dict(MOODLE_USER, idnumber="OTHER"), dict(MOODLE_USER, id=42, idnumber="FM-2005-NCR-001634")]
+        data = self.get().get_json()
+        self.assertEqual(len(data["moodle_courses"]), 2)
+        self.assertEqual(self.moodle.call("core_enrol_get_users_courses")["userid"], 42)
 
     def test_the_student_comes_only_from_the_signed_token(self):
         response = self.client.get(
@@ -206,15 +242,6 @@ class PortalEndpointTests(WebhookTestCase):
         response = self.get()
         self.assertEqual(response.status_code, 404)
         self.assertEqual(response.get_json(), {"status": "not_linked"})
-
-    def test_shared_email_shows_nothing(self):
-        self.find_students.return_value = [dict(STUDENT), dict(STUDENT, odoo_id=8)]
-        self.assertEqual(self.get().get_json(), {"status": "ambiguous"})
-        self.find_students.return_value = [dict(STUDENT)]
-        self.moodle.users = [MOODLE_USER, dict(MOODLE_USER, id=42)]
-        response = self.get()
-        self.assertEqual(response.status_code, 409)
-        self.assertEqual(response.get_json(), {"status": "ambiguous"})
 
     def test_odoo_down_still_shows_courses(self):
         self.find_students.side_effect = OSError("timed out")
@@ -358,6 +385,14 @@ class OdooPortalLookupTests(unittest.TestCase):
         result = O.find_students_for_portal("other@example.com", code=" FM-1 ")
         self.assertEqual([r["odoo_id"] for r in result], [7])
         self.assertEqual(self.models.execute_kw.call_args[0][5][0], [[O.STUDENT_CODE_FIELD, "=", "FM-1"]])
+
+    def test_linked_codes_skip_codes_shared_by_two_students(self):
+        row = {"id": 7, "name": "A", "email": "a@x.com", "category_id": False, "partner_id": [70, "A"], "gender": "f"}
+        self.models.execute_kw.side_effect = [
+            [dict(row, **{O.STUDENT_CODE_FIELD: "C-1"})],
+            [dict(row, id=8, **{O.STUDENT_CODE_FIELD: "C-2"}), dict(row, id=9, **{O.STUDENT_CODE_FIELD: "C-2"})],
+        ]
+        self.assertEqual([s["odoo_id"] for s in O.find_students_by_codes(["C-1", "C-2", " "])], [7])
 
     def test_empty_email_does_not_query(self):
         self.assertEqual(O.find_students_for_portal("  "), [])

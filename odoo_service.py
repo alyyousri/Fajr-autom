@@ -366,7 +366,7 @@ def find_students_for_portal(email, code=None):
         ODOO_DB, uid, ODOO_PASSWORD,
         "op.student", "search_read",
         [domain],
-        {"fields": ["id", "name", "email", "category_id", "partner_id", "gender", STUDENT_CODE_FIELD], "limit": 5},
+        {"fields": ["id", "name", "email", "category_id", "partner_id", "gender", STUDENT_CODE_FIELD], "limit": 10},
     )
     students = []
     for row in rows:
@@ -389,6 +389,17 @@ def find_students_for_portal(email, code=None):
             "gender": {"m": "male", "f": "female"}.get(row.get("gender")),
         })
     return students
+
+
+def find_students_by_codes(codes):
+    """طلاب بأكواد محددة بالظبط (الأكواد اللي اتربطت بحساب ووردبريس). نفس شكل find_students_for_portal"""
+    codes = [str(c).strip() for c in codes or [] if str(c or "").strip()][:20]
+    found = []
+    for code in codes:
+        matches = find_students_for_portal("", code=code)
+        if len(matches) == 1:  # كود مكرر على أكتر من طالب مابيتربطش
+            found.extend(matches)
+    return found
 
 
 PORTAL_LIMIT = 50  # أقصى عدد سجلات لكل قسم في البوابة
