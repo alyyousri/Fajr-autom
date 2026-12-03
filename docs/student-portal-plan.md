@@ -178,6 +178,16 @@ the rest is still shown. Up to 50 records per section.
   invoice) so that staff invoices are not duplicated; the 2.5 % online fee is a small invoice paid from the first
   student's payment. The fee form can pay for several students at once (`pay_for` + `amount_1..5`).
 
+### Credit flow tried on staging (stage_db, 2026-12-03)
+- Payload `FF-TEST-CREDIT-1`: two real students (BR03), 150 + 150 USD + 7.5 USD fee; the second code typed in
+  lowercase without spaces. → fee invoice 7.5 USD (student-claims journal) + draft payment 157.5 USD linked to it for
+  the first student + draft payment 150 USD (no invoice) for the second, both with the branch analytic. Repeat = no-op.
+- Accountant steps: posting the fee invoice and both payments → fee invoice **paid**, 150 USD left as **credit** on
+  each student.
+- A staff invoice of 2,000 **EGP** for the second student then showed that credit under *Outstanding credits*
+  (converted by Odoo); *Add* paid the invoice in full. So the USD credit settles EGP staff invoices.
+- Odoo was unreachable (503, then no answer) from ~04:30 to ~05:30 UTC on 2026-12-03; no registration came in meanwhile.
+
 ### Still to decide / do
 1. Deploy (merge to `main`) and install `wordpress/payments-snippet.php`; first real orders: check the drafts.
 2. Company: all Stripe payments are recorded in the Stripe journal's company ("مركز فجر مدينة نصر"), with the
