@@ -19,6 +19,11 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STUBS = r"""<?php
 $GLOBALS['users'] = array(); $GLOBALS['meta'] = array(); $GLOBALS['mails'] = array(); $GLOBALS['remote'] = null;
 function add_action() {} function add_shortcode() {} function add_filter() {}
+function wp_list_pluck($list, $key) { return array_map(function ($x) use ($key) { return is_array($x) ? $x[$key] : $x->$key; }, $list); }
+function sanitize_key($v) { return strtolower(preg_replace('/[^a-z0-9_\-]/i', '', (string) $v)); }
+function delete_user_meta($id, $key) { unset($GLOBALS['meta'][$id][$key]); }
+function wp_json_encode($v) { return json_encode($v); }
+if (!defined('HOUR_IN_SECONDS')) { define('HOUR_IN_SECONDS', 3600); define('MINUTE_IN_SECONDS', 60); }
 function is_user_logged_in() { return !empty($GLOBALS['logged_in']); }
 function get_current_user_id() { return empty($GLOBALS['logged_in']) ? 0 : 7; }
 function sanitize_email($v) { return strtolower(trim($v)); }
@@ -117,17 +122,26 @@ class WordPressAccountTests(unittest.TestCase):
         )
 
     def test_portal_saves_the_code_found_by_email(self):
-        out = self.portal_fetch((200, {"status": "ok", "student": {"code": "FM-2005-NCR-001634"}}))
+        out = self.portal_fetch((200, {"status": "ok", "student": {"code": "FM-2005-NCR-001634"},
+                                       "students": [{"code": "FM-2005-NCR-001634", "name": "Sara"}]}))
         self.assertEqual(out["meta"]["7"]["fajr_student_code"], "FM-2005-NCR-001634")
+        self.assertEqual(out["meta"]["7"]["fajr_students"], [{"code": "FM-2005-NCR-001634", "name": "Sara", "gender": ""}])
 
     def test_portal_saves_nothing_when_not_linked_or_ambiguous(self):
         for response in ((404, {"status": "not_linked"}), (409, {"status": "ambiguous"}),
                          (200, {"status": "ok", "student": None})):
-            self.assertEqual(self.portal_fetch(response)["meta"], [], response)
+            meta = self.portal_fetch(response)["meta"]
+            self.assertNotIn("fajr_student_code", meta.get("7", {}) if isinstance(meta, dict) else {}, response)
 
     def test_portal_keeps_the_saved_code(self):
-        out = self.portal_fetch((200, {"status": "ok", "student": {"code": "FM-1"}}), saved_code="FM-1")
+        # الأساسي بيفضل زي ما هو طول ما هو ضمن القائمة، حتى لو الطالب المعروض دلوقتي غيره (أخ)
+        out = self.portal_fetch((200, {"status": "ok", "student": {"code": "FM-2"},
+                                       "students": [{"code": "FM-2", "name": "B"}, {"code": "FM-1", "name": "A"}]}), saved_code="FM-1")
         self.assertEqual(out["meta"]["7"]["fajr_student_code"], "FM-1")
+        # ولو ماعادش في القائمة بيتغير لأول طالب
+        out = self.portal_fetch((200, {"status": "ok", "student": {"code": "FM-2"},
+                                       "students": [{"code": "FM-2", "name": "B"}]}), saved_code="OLD")
+        self.assertEqual(out["meta"]["7"]["fajr_student_code"], "FM-2")
 
     def fluent_forms(self, logged_in, saved_code):
         snippet = os.path.join(ROOT, "wordpress", "portal-snippet.php")
@@ -256,7 +270,8 @@ class WordPressAccountTests(unittest.TestCase):
         self.assertEqual(meta["field"]["attributes"]["value"], "FM-1")
 
     def test_payment_form_links_the_account_on_the_spot(self):
-        meta = self.payment_form(logged_in=True, portal_reply={"status": "ok", "student": {"code": "FM-2"}})
+        meta = self.payment_form(logged_in=True, portal_reply={"status": "ok", "student": {"code": "FM-2"},
+                                                               "students": [{"code": "FM-2", "name": "Omar"}]})
         self.assertEqual(meta["errors"], [])
         self.assertEqual(meta["field"]["attributes"]["value"], "FM-2")
         self.assertEqual(meta["7"]["fajr_student_code"], "FM-2")
@@ -269,6 +284,115 @@ class WordPressAccountTests(unittest.TestCase):
         meta = self.payment_form(logged_in=False, form_id=5)
         self.assertEqual(meta["errors"], [])
         self.assertNotIn("readonly", meta["field"]["attributes"])
+
+    PORTAL_HELPERS = (
+        "function esc_html($s) { return htmlspecialchars((string) $s, ENT_QUOTES, 'UTF-8'); }\n"
+        "function esc_attr($s) { return esc_html($s); } function esc_url($s) { return esc_html($s); }\n"
+        "function remove_query_arg($k, $u = null) { return 'https://fajr.com/student-portal/'; }\n"
+        "function add_query_arg($k, $v, $u) { return $u . '?' . $k . '=' . $v; }\n"
+        "class WP_User { public $ID = 7; public $user_email = 'parent@example.com'; public $display_name = 'P'; }\n"
+        "function wp_get_current_user() { return new WP_User(); }\n"
+    )
+
+    def test_chips_show_every_student_and_mark_the_active_one(self):
+        snippet = os.path.join(ROOT, "wordpress", "portal-snippet.php")
+        out = self.run_php(self.PORTAL_HELPERS + f"require {snippet!r};\n"
+            "$GLOBALS['meta']['html'] = fajr_portal_chips(array('student' => array('code' => 'B-2'), 'students' => array("
+            "array('code' => 'A-1', 'name' => 'Sara'), array('code' => 'B-2', 'name' => 'Omar'))));\n")
+        html = out["meta"]["html"]
+        self.assertIn('is-active" aria-current="true">Omar</span>', html)
+        self.assertIn('href="https://fajr.com/student-portal/?fajr_student=A-1">Sara</a>', html)
+        self.assertIn("+ Add a student", html)
+
+    def link_post(self, post, remote, setup=""):
+        snippet = os.path.join(ROOT, "wordpress", "portal-snippet.php")
+        return self.run_php(
+            self.PORTAL_HELPERS
+            + "define('FAJR_PORTAL_SECRET', 'portal-secret-0123456789abcdefghijklmnop');\n"
+            "$GLOBALS['logged_in'] = true; $_SERVER['REQUEST_METHOD'] = 'POST';\n"
+            "function wp_verify_nonce($n, $a) { return $n === 'ok'; } function wp_unslash($v) { return $v; }\n"
+            "function wp_remote_post($url, $args) { $GLOBALS['sent'][] = array($url, json_decode($args['body'], true)); return $GLOBALS['remote']; }\n"
+            "function wp_safe_redirect($url) { $GLOBALS['meta']['redirect'] = $url;"
+            " echo json_encode(array('users' => array(), 'meta' => $GLOBALS['meta'], 'mails' => isset($GLOBALS['sent']) ? $GLOBALS['sent'] : array())); }\n"
+            + setup
+            + f"$GLOBALS['remote'] = array('code' => {remote[0]}, 'body' => {json.dumps(json.dumps(remote[1]))});\n"
+            f"$_POST = {self.php_array(post)};\n"
+            f"require {snippet!r};\n"
+            "fajr_portal_handle_link_post();\n"
+        )
+
+    @staticmethod
+    def php_array(values):
+        return "array(" + ", ".join(f"{json.dumps(k)} => {json.dumps(v)}" for k, v in values.items()) + ")"
+
+    def test_link_start_stores_the_challenge(self):
+        out = self.link_post({"fajr_link_nonce": "ok", "fajr_link_action": "start", "fajr_code": "037526"},
+                             (200, {"status": "sent", "challenge": "CH.SIG", "email_hint": "la***@x.com"}))
+        meta = out["meta"]
+        self.assertEqual(meta["7"]["fajr_link_challenge"]["challenge"], "CH.SIG")
+        self.assertEqual(meta["7"]["fajr_link_challenge"]["hint"], "la***@x.com")
+        url, body = out["mails"][0]
+        self.assertTrue(url.endswith("/portal/link/start"))
+        self.assertEqual(body, {"code": "037526"})
+
+    def test_link_confirm_adds_the_code_only_when_the_service_says_linked(self):
+        pending = ("$GLOBALS['meta'][7]['fajr_link_challenge'] = array('challenge' => 'CH.SIG', 'hint' => 'x', "
+                   "'expires' => time() + 600);\n")
+        out = self.link_post({"fajr_link_nonce": "ok", "fajr_link_action": "confirm", "fajr_otp": "12 34 56"},
+                             (400, {"status": "wrong_code", "tries_left": 4}), pending)
+        self.assertNotIn("fajr_linked_codes", out["meta"]["7"])
+        self.assertIn("Tries left: 4", out["meta"]["7"]["fajr_link_flash"]["message"])
+        self.assertEqual(out["mails"][0][1], {"challenge": "CH.SIG", "otp": "123456"})
+        out = self.link_post({"fajr_link_nonce": "ok", "fajr_link_action": "confirm", "fajr_otp": "123456"},
+                             (200, {"status": "linked", "code": "MA-2026-[BRO4] ONL-037526"}), pending)
+        self.assertEqual(out["meta"]["7"]["fajr_linked_codes"], ["MA-2026-[BRO4] ONL-037526"])
+        self.assertNotIn("fajr_link_challenge", out["meta"]["7"])
+        self.assertIn("fajr_student=MA-2026-%5BBRO4%5D%20ONL-037526", out["meta"]["redirect"])
+
+    def test_link_post_needs_a_valid_nonce(self):
+        snippet = os.path.join(ROOT, "wordpress", "portal-snippet.php")
+        out = self.run_php(self.PORTAL_HELPERS
+            + "$GLOBALS['logged_in'] = true; $_SERVER['REQUEST_METHOD'] = 'POST';\n"
+            "function wp_verify_nonce($n, $a) { return false; } function wp_unslash($v) { return $v; }\n"
+            "$_POST = array('fajr_link_nonce' => 'bad', 'fajr_link_action' => 'start', 'fajr_code' => 'X-1');\n"
+            f"require {snippet!r};\nfajr_portal_handle_link_post();\n")
+        self.assertEqual(out["meta"], [])
+
+    def pay_for(self, body):
+        snippet = os.path.join(ROOT, "wordpress", "portal-snippet.php")
+        return self.run_php(self.PORTAL_HELPERS
+            + "$GLOBALS['logged_in'] = true;\n"
+            "$GLOBALS['meta'][7]['fajr_students'] = array(array('code' => 'A-1', 'name' => 'Sara', 'gender' => 'f'),"
+            " array('code' => 'B-2', 'name' => 'Omar', 'gender' => 'm'));\n"
+            "$GLOBALS['meta'][7]['fajr_students_at'] = time();\n"
+            f"require {snippet!r};\n$form = (object) array('id' => 4);\n" + body)["meta"]
+
+    def test_pay_for_capsules_become_the_account_students(self):
+        meta = self.pay_for(
+            "$opts = array(); for ($i = 1; $i <= 5; $i++) { $opts[] = array('label' => 'Student ' . $i, 'value' => (string) $i); }\n"
+            "$GLOBALS['meta']['field'] = $fajr_ff_render_pay_for(array('attributes' => array('name' => 'pay_for'),"
+            " 'settings' => array('advanced_options' => $opts)), $form);\n"
+            "$GLOBALS['meta']['amount'] = $fajr_ff_render_amount(array('attributes' => array('name' => 'amount_2'),"
+            " 'settings' => array('label' => 'Amount')), $form);\n")
+        self.assertEqual([(o["value"], o["label"]) for o in meta["field"]["settings"]["advanced_options"]],
+                         [("1", "Sara"), ("2", "Omar")])
+        self.assertEqual(meta["amount"]["settings"]["label"], "Amount for Omar")
+
+    def test_pay_for_submission_maps_slots_to_codes(self):
+        meta = self.pay_for(
+            "$GLOBALS['meta']['ok'] = $fajr_ff_store_allocations(array('pay_for' => array('2', '1'), 'amount_1' => '100',"
+            " 'amount_2' => '1,250'), 4, array());\n"
+            "$GLOBALS['meta']['missing'] = $fajr_ff_validate_pay_for(array(), array('pay_for' => array('2'), 'amount_2' => ''), $form, array());\n"
+            "$GLOBALS['meta']['bad_slot'] = $fajr_ff_validate_pay_for(array(), array('pay_for' => array('3'), 'amount_3' => '9'), $form, array());\n"
+            "$GLOBALS['meta']['none'] = $fajr_ff_validate_pay_for(array(), array('pay_for' => array()), $form, array());\n"
+            "$GLOBALS['meta']['good'] = $fajr_ff_validate_pay_for(array(), array('pay_for' => array('1'), 'amount_1' => '5'), $form, array());\n")
+        self.assertEqual(json.loads(meta["ok"]["fajr_allocations"]),
+                         [{"student_code": "B-2", "amount": 1250}, {"student_code": "A-1", "amount": 100}])
+        self.assertEqual(meta["ok"]["student_code"], "B-2")
+        self.assertIn("amount for Omar", meta["missing"]["pay_for"]["fajr_pay_for"])
+        self.assertIn("choose the student", meta["bad_slot"]["pay_for"]["fajr_pay_for"])
+        self.assertIn("at least one", meta["none"]["pay_for"]["fajr_pay_for"])
+        self.assertEqual(meta["good"], [])
 
 
 if __name__ == "__main__":

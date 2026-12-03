@@ -169,6 +169,15 @@ the rest is still shown. Up to 50 records per section.
 - Entry 10704's code was the serial only (`037526`, one student in Odoo). Owner's decision: **payments require a
   logged-in, linked student account** (form 4), so the code always comes from the account, never typed.
 
+### Owner's decisions (2026-12-03): parents and credit
+- One email may belong to several students (children), and a parent may pay for children on other emails.
+- **Several students per account**: all students on the verified email appear as capsules; children on other emails
+  are added with **a confirmation code emailed to the child's Odoo email** (owner's choice over staff linking in
+  `op.parent`).
+- **Form payments are recorded as credit** on each student's account (draft `account.payment` per student, no fees
+  invoice) so that staff invoices are not duplicated; the 2.5 % online fee is a small invoice paid from the first
+  student's payment. The fee form can pay for several students at once (`pay_for` + `amount_1..5`).
+
 ### Still to decide / do
 1. Deploy (merge to `main`) and install `wordpress/payments-snippet.php`; first real orders: check the drafts.
 2. Company: all Stripe payments are recorded in the Stripe journal's company ("مركز فجر مدينة نصر"), with the
