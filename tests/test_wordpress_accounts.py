@@ -396,6 +396,47 @@ class WordPressAccountTests(unittest.TestCase):
         self.assertEqual(meta["good"], [])
         self.assertIn("did not select", meta["stray"]["pay_for"]["fajr_pay_for"])
 
+    def login_help(self, query):
+        snippet = os.path.join(ROOT, "wordpress", "portal-snippet.php")
+        out = self.run_php(
+            "function esc_html($s) { return htmlspecialchars((string) $s, ENT_QUOTES, 'UTF-8'); }\n"
+            "function esc_url($s) { return esc_html($s); } function wp_unslash($v) { return $v; }\n"
+            "function wp_registration_url() { return 'https://fajr.com/wp-login.php?action=register'; }\n"
+            "function wp_login_url($r = '') { return 'https://fajr.com/wp-login.php'; }\n"
+            "function wp_lostpassword_url($r = '') { return 'https://fajr.com/wp-login.php?action=lostpassword'; }\n"
+            "define('FAJR_PORTAL_PAGE_URL', 'https://fajr.com/student-portal/');\n"
+            f"$_GET = {self.php_array(query)}; $_REQUEST = $_GET;\n"
+            f"require {snippet!r};\n"
+            "$GLOBALS['meta']['html'] = fajr_portal_login_help('');\n")
+        return out["meta"]["html"]
+
+    def test_login_screens_show_the_right_help(self):
+        self.assertIn("separate from your Moodle", self.login_help({}))
+        self.assertIn("same email address you registered with at Fajr", self.login_help({"action": "register"}))
+        self.assertIn("Spam / Junk", self.login_help({"checkemail": "registered"}))
+        self.assertIn("website</strong> account", self.login_help({"action": "lostpassword"}))
+        self.assertIn("Choose your password", self.login_help({"action": "rp"}))
+        self.assertEqual(self.login_help({"action": "logout"}), "")
+
+    def test_new_account_email_explains_the_next_steps(self):
+        snippet = os.path.join(ROOT, "wordpress", "portal-snippet.php")
+        out = self.run_php(
+            "class WP_User { public $ID = 9; public $user_login = 'sara'; public $user_email = 'sara@example.com'; }\n"
+            "function user_can($u, $c) { return false; }\n"
+            "define('FAJR_PORTAL_PAGE_URL', 'https://fajr.com/student-portal/');\n"
+            f"require {snippet!r};\n"
+            "$wp = array('to' => 'sara@example.com', 'subject' => '[Fajr] Login Details', 'headers' => '',"
+            " 'message' => \"Username: sara\\r\\n\\r\\nTo set your password, visit the following address:\\r\\n\\r\\n"
+            "https://fajr.com/wp-login.php?action=rp&key=abc123&login=sara\\r\\n\");\n"
+            "$GLOBALS['meta']['email'] = fajr_portal_new_user_email($wp, new WP_User(), 'Fajr');\n"
+            "$GLOBALS['meta']['odd'] = fajr_portal_new_user_email(array('message' => 'no link'), new WP_User(), 'Fajr');\n")
+        email = out["meta"]["email"]
+        self.assertEqual(email["subject"], "Your Fajr Student Portal account")
+        self.assertIn("https://fajr.com/wp-login.php?action=rp&key=abc123&login=sara", email["message"])
+        self.assertIn("https://fajr.com/student-portal/", email["message"])
+        self.assertIn("separate from your Moodle", email["message"])
+        self.assertEqual(out["meta"]["odd"], {"message": "no link"})  # شكل مش متوقع: زي ما هو
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -128,6 +128,15 @@ After a Stripe payment the order gets a note: *Recorded in Odoo as a draft (invo
 - The portal page is found automatically (the published page containing `[fajr_student_portal]`); to force it:
   `define('FAJR_PORTAL_PAGE_URL', 'https://fajr.com/…/');`.
 
+## Help messages for students
+
+`portal-snippet.php` adds short help boxes on the WordPress screens: login (website account ≠ Moodle account,
+forgot password), create account (use the email registered at Fajr, password comes by email, parents use their own
+email), after registering (check Spam), forgot password, choose password. The new-account email is replaced by a
+clear one (set-password link + portal link). The portal's "not found", "Add a student" and confirmation steps, and the
+fee form's student checkbox, also explain what to do. All texts are in `fajr_portal_login_help()`,
+`fajr_portal_new_user_email()` and `fajr_portal_text()`.
+
 ## Several students per account (parents) and linking by confirmation code
 
 - All students on the account's email (e.g. siblings) are shown as **capsules** at the top of the portal; the active
