@@ -70,13 +70,13 @@ function fajr_portal_text($key) {
     $texts = array(
         'login'        => 'Please log in to see your student portal.',
         'login_link'   => 'Log in',
-        'not_linked'   => 'We could not find a student record for your email address yet. If you are a parent, add your child below with their student code. Otherwise please contact us at info@fajr.com.',
+        'not_linked'   => 'We could not find a student record for this email address. This usually means your website account uses a different email from the one you registered with at Fajr. If you are a parent, add your child below with their student code (it is in the welcome email). Otherwise please contact us at info@fajr.com with your name and student code.',
         'add_student'  => '+ Add a student',
         'link_title'   => 'Add a student to your account',
-        'link_help'    => 'Enter the student code (it is in the welcome email). We will email a 6-digit code to the student\'s email address to confirm.',
+        'link_help'    => 'Enter the student code exactly as in the welcome email (for example MA-2026-[BRO4] ONL-000123; spaces and capital letters do not matter). We will email a 6-digit code to the email address the student registered with; enter it on the next step. The code is valid for 15 minutes.',
         'link_code'    => 'Student code',
         'link_send'    => 'Send confirmation code',
-        'otp_help'     => 'We sent a 6-digit code to %s. Enter it here (valid for 15 minutes).',
+        'otp_help'     => 'We sent a 6-digit code to %s. Enter it here (valid for 15 minutes). Not there? Check the Spam / Junk folder, or wait two minutes and ask for a new code.',
         'otp_label'    => 'Confirmation code',
         'otp_confirm'  => 'Confirm',
         'cancel'       => 'Cancel',
@@ -961,20 +961,93 @@ function fajr_portal_login_is_for_portal() {
 }
 
 // رسالة على شاشة الدخول لما الطالب جاي من البوابة
-add_filter('login_message', function ($message) {
-    if (!fajr_portal_login_is_for_portal() || (isset($_GET['action']) && $_GET['action'] !== 'login')) {
-        return $message;
+// رسائل مساعدة للطلاب على شاشات ووردبريس (الدخول، إنشاء حساب، بعد التسجيل، نسيت كلمة المرور، تعيين كلمة المرور)
+function fajr_portal_help_box($title, $lines) {
+    $out = '<div class="fajr-help" style="background:#fff;border-left:4px solid #BA343A;padding:12px 14px;margin-bottom:16px;'
+        . 'box-shadow:0 1px 1px rgba(0,0,0,.04);font-size:13px;line-height:1.55"><strong style="color:#252A51;font-size:14px">'
+        . esc_html($title) . '</strong><ul style="margin:6px 0 0 18px;padding:0;list-style:disc">';
+    foreach ($lines as $line) {
+        $out .= '<li style="margin:3px 0">' . $line . '</li>'; // كل سطر HTML جاهز ومتأمن قبل كده
     }
-    $box = '<div style="background:#fff;border-left:4px solid #BA343A;padding:12px 14px;margin-bottom:16px;'
-        . 'box-shadow:0 1px 1px rgba(0,0,0,.04)"><strong style="color:#252A51">Student Portal</strong><br>'
-        . 'Log in with the email address you registered with at Fajr.';
-    if (get_option('users_can_register')) {
-        // من غير redirect_to: عشان بعد التسجيل تظهر رسالة "راجع إيميلك" (رابط تعيين كلمة المرور)
-        $box .= '<br>No account yet? <a href="' . esc_url(wp_registration_url()) . '"><strong>Create an account</strong></a>'
-            . ' with that same email.';
+    return $out . '</ul></div>';
+}
+
+function fajr_portal_login_help($message) {
+    $action = isset($_REQUEST['action']) ? sanitize_key(wp_unslash($_REQUEST['action'])) : 'login';
+    $checkemail = isset($_GET['checkemail']) ? sanitize_key(wp_unslash($_GET['checkemail'])) : '';
+    $register = get_option('users_can_register')
+        ? '<a href="' . esc_url(wp_registration_url()) . '"><strong>Create an account</strong></a>' : 'Create an account';
+    $lost = '<a href="' . esc_url(wp_lostpassword_url(fajr_portal_page_url())) . '">Forgot your password?</a>';
+
+    if ($checkemail === 'registered' || $checkemail === 'confirm') {
+        return $message . fajr_portal_help_box('Check your email', array(
+            'We sent you an email with a link to <strong>set your password</strong>.',
+            'Not in your inbox? Look in the <strong>Spam / Junk</strong> folder, and wait a few minutes.',
+            'The link works for a limited time. If it expired, use ' . $lost,
+            'After setting your password, log in here and you will go straight to your Student Portal.',
+        ));
     }
-    return $message . $box . '</div>';
-});
+    if ($action === 'register') {
+        return $message . fajr_portal_help_box('Creating your Student Portal account', array(
+            'Use <strong>the same email address you registered with at Fajr</strong> (the one that received your welcome email). '
+                . 'This is how we find your student record.',
+            'Username: any name you like (English letters and numbers).',
+            'You do not choose a password here: we email you a link to set it.',
+            'Parents: use your own email. You can add each child later in the portal with their student code.',
+            'Already have an account? <a href="' . esc_url(wp_login_url(fajr_portal_page_url())) . '">Log in</a>',
+        ));
+    }
+    if ($action === 'lostpassword' || $action === 'retrievepassword') {
+        return $message . fajr_portal_help_box('Forgot your password?', array(
+            'Enter the email address of your <strong>website</strong> account. We will email you a link to choose a new password.',
+            'Check the <strong>Spam / Junk</strong> folder if it does not arrive within a few minutes.',
+            'Your Moodle (learn.fajr.com) password is separate: this changes the website password only.',
+        ));
+    }
+    if ($action === 'rp' || $action === 'resetpass') {
+        return $message . fajr_portal_help_box('Choose your password', array(
+            'Pick a password you will remember (at least 8 characters). It is for this website only.',
+            'Then log in with your email or username and this password.',
+        ));
+    }
+    if ($action === 'login') {
+        return $message . fajr_portal_help_box('Student Portal', array(
+            'Log in with the email address (or username) of your <strong>website</strong> account.',
+            'This account is <strong>separate from your Moodle (learn.fajr.com) account</strong>: '
+                . 'your Moodle password does not work here.',
+            'No account yet? ' . $register . ' with the email you registered with at Fajr.',
+            $lost,
+        ));
+    }
+    return $message;
+}
+add_filter('login_message', 'fajr_portal_login_help');
+
+// إيميل الحساب الجديد: بدل رسالة ووردبريس القصيرة، شرح واضح + رابط تعيين كلمة المرور + رابط البوابة
+function fajr_portal_new_user_email($email, $user, $blogname = '') {
+    if (!is_array($email) || !($user instanceof WP_User) || user_can($user, 'edit_posts')) {
+        return $email;
+    }
+    $link = '';
+    if (isset($email['message']) && preg_match('#https?://\S+action=rp\S*#', (string) $email['message'], $m)) {
+        $link = rtrim($m[0], '>');
+    }
+    if ($link === '') {
+        return $email; // شكل مش متوقع: نسيب رسالة ووردبريس زي ما هي
+    }
+    $email['subject'] = 'Your Fajr Student Portal account';
+    $email['message'] = "Hello,\r\n\r\n"
+        . "Your account on the Fajr website has been created.\r\n\r\n"
+        . "Username: " . $user->user_login . "\r\n"
+        . "Email: " . $user->user_email . "\r\n\r\n"
+        . "1) Set your password (the link works for a limited time):\r\n" . $link . "\r\n\r\n"
+        . "2) Then log in to your Student Portal to see your classes, results and invoices:\r\n" . fajr_portal_page_url() . "\r\n\r\n"
+        . "Note: this website account is separate from your Moodle (learn.fajr.com) account.\r\n"
+        . "Parents: add each child in the portal with \"+ Add a student\" and their student code.\r\n\r\n"
+        . "Questions? Write to info@fajr.com\r\n\r\nFajr Center for Arabic Language";
+    return $email;
+}
+add_filter('wp_new_user_notification_email', 'fajr_portal_new_user_email', 10, 3);
 
 // الطالب بعد الدخول -> البوابة (الموظفين ومن ليهم صلاحيات تعديل مابيتأثروش)
 add_filter('login_redirect', function ($redirect_to, $requested, $user) {
@@ -1022,6 +1095,17 @@ $fajr_ff_render_pay_for = function ($data, $form = null) {
         return $data;
     }
     $students = fajr_ff_account_students();
+    if (!isset($data['settings']) || !is_array($data['settings'])) {
+        $data['settings'] = array();
+    }
+    if (!is_user_logged_in()) {
+        $data['settings']['help_message'] = 'Please log in to your Student Portal account first: your students will appear here.';
+    } elseif (!$students) {
+        $data['settings']['help_message'] = 'No student is linked to your account yet. Open the Student Portal and use "+ Add a student".';
+    } else {
+        $data['settings']['help_message'] = 'Tick each student you are paying for, then enter the amount for each. '
+            . 'A child is missing? Add them in the Student Portal ("+ Add a student").';
+    }
     if (isset($data['settings']['advanced_options']) && is_array($data['settings']['advanced_options'])) {
         $options = array();
         foreach ($data['settings']['advanced_options'] as $option) {
