@@ -160,6 +160,12 @@ is settled from the credit later in Odoo). In Fluent Forms (form 4):
 On submission the selected students' codes and amounts are stored in the entry (`fajr_allocations`), and the payment
 is sent as one credit per student.
 
+## Payment page requires login
+
+A visitor who is not logged in and opens the payment page (slug `payment-form`, setting `FAJR_LOGIN_REQUIRED_PAGES`,
+several slugs separated by commas) is sent straight to the login screen, which says "Log in to pay your fees", and
+comes back to the payment page after logging in. The checks inside the form stay as a safety net.
+
 ## Payment forms require a linked student account
 
 For the forms in `FAJR_FF_LOGIN_REQUIRED_FORM_IDS` (default `'4'`, the fee payment form):

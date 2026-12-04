@@ -417,6 +417,9 @@ class WordPressAccountTests(unittest.TestCase):
         self.assertIn("website</strong> account", self.login_help({"action": "lostpassword"}))
         self.assertIn("Choose your password", self.login_help({"action": "rp"}))
         self.assertEqual(self.login_help({"action": "logout"}), "")
+        payment = self.login_help({"redirect_to": "https://fajr.com/payment-form/"})
+        self.assertIn("Log in to pay your fees", payment)
+        self.assertNotIn("Log in to pay", self.login_help({"redirect_to": "https://fajr.com/student-portal/"}))
 
     def test_new_account_email_explains_the_next_steps(self):
         snippet = os.path.join(ROOT, "wordpress", "portal-snippet.php")

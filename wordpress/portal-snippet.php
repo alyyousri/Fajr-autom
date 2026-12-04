@@ -947,13 +947,37 @@ function fajr_portal_button_shortcode($atts = array()) {
         . 'onmouseout="this.style.background=\'#BA343A\'">' . esc_html($atts['label']) . '</a>';
 }
 
-// مش عامل دخول + صفحة البوابة -> شاشة تسجيل الدخول على طول
+// صفحات لازم الطالب يكون عامل دخول عشان يفتحها (الـ slug بتاعها، بفاصلة). صفحة الدفع: fajr.com/payment-form/
+if (!defined('FAJR_LOGIN_REQUIRED_PAGES')) {
+    define('FAJR_LOGIN_REQUIRED_PAGES', 'payment-form');
+}
+
+function fajr_portal_login_required_slugs() {
+    return array_values(array_filter(array_map('trim', explode(',', (string) FAJR_LOGIN_REQUIRED_PAGES))));
+}
+
+// مش عامل دخول + صفحة البوابة أو صفحة الدفع -> شاشة تسجيل الدخول على طول، وبعد الدخول بيرجع لنفس الصفحة
 add_action('template_redirect', function () {
-    if (!is_user_logged_in() && fajr_portal_is_portal_page()) {
+    if (is_user_logged_in()) {
+        return;
+    }
+    if (fajr_portal_is_portal_page()) {
         wp_safe_redirect(wp_login_url(fajr_portal_page_url()));
         exit;
     }
+    $page = is_page() ? get_queried_object() : null;
+    if ($page && isset($page->post_name) && in_array($page->post_name, fajr_portal_login_required_slugs(), true)) {
+        wp_safe_redirect(wp_login_url(get_permalink($page)));
+        exit;
+    }
 });
+
+/** هل الطالب جاي لشاشة الدخول من صفحة الدفع؟ (عشان رسالة المساعدة تقول "سجّل دخولك عشان تدفع") */
+function fajr_portal_login_is_for_payment() {
+    $to = isset($_REQUEST['redirect_to']) ? (string) wp_unslash($_REQUEST['redirect_to']) : '';
+    $path = trim((string) parse_url($to, PHP_URL_PATH), '/');
+    return $path !== '' && in_array(basename($path), fajr_portal_login_required_slugs(), true);
+}
 
 function fajr_portal_login_is_for_portal() {
     $to = isset($_REQUEST['redirect_to']) ? (string) wp_unslash($_REQUEST['redirect_to']) : '';
@@ -1008,6 +1032,17 @@ function fajr_portal_login_help($message) {
         return $message . fajr_portal_help_box('Choose your password', array(
             'Pick a password you will remember (at least 8 characters). It is for this website only.',
             'Then log in with your email or username and this password.',
+        ));
+    }
+    if ($action === 'login' && fajr_portal_login_is_for_payment()) {
+        return $message . fajr_portal_help_box('Log in to pay your fees', array(
+            'Payments are made from your Student Portal account, so each payment is recorded for the right student.',
+            'Log in with the email address (or username) of your <strong>website</strong> account: '
+                . 'you will come back to the payment page right away.',
+            'This account is <strong>separate from your Moodle (learn.fajr.com) account</strong>.',
+            'No account yet? ' . $register . ' with the email you registered with at Fajr (parents: your own email, '
+                . 'then add your children in the portal).',
+            $lost,
         ));
     }
     if ($action === 'login') {
