@@ -1,9 +1,40 @@
-# WordPress side (WPCode snippet)
+# WordPress side
 
-`wpcode-snippet.php` is the code that runs **inside WordPress** (WPCode plugin → PHP Snippet).
-It sends each Fluent Forms admission-form submission to the Flask webhook in this repo.
-This copy is the versioned source of truth; WordPress does not read it from GitHub,
-so after any change here, paste the new version into WPCode.
+All the WordPress code is now one plugin, **Fajr Student Portal** (`fajr-portal/`), which updates itself
+from GitHub releases. The three `*-snippet.php` files stay the source of truth: `tools/build_plugin.py` copies them
+into the plugin (`wpcode-snippet.php` → `includes/registration.php`, `portal-snippet.php` → `includes/portal.php`,
+`payments-snippet.php` → `includes/payments.php`). Edit the snippet files only; never commit files into
+`fajr-portal/includes/` except `updater.php`.
+
+## The plugin (Fajr Student Portal)
+
+### First install (moving from Code Snippets)
+1. Check `wp-config.php` has both secrets: `FAJR_WEBHOOK_SECRET` and `FAJR_PORTAL_SECRET` (and any other `FAJR_…`
+   setting you changed inside a snippet). The plugin reads everything from `wp-config.php`.
+2. Download `fajr-portal.zip` from the latest release
+   (https://github.com/alyyousri/Fajr-autom/releases/latest) → Plugins → Add New → Upload Plugin → Activate.
+   While the old snippets are active the plugin **stays off** and shows a yellow notice (no duplicate functions,
+   no downtime).
+3. Code Snippets → deactivate the three Fajr snippets (registration, portal, payments). From the next page load the
+   plugin runs the same code. If a secret is missing from `wp-config.php` a red notice says which one.
+4. Plugins → Fajr Student Portal → **Enable auto-updates** (recommended).
+5. Test: open the portal, the payment page, and look at Fluent Forms entry logs. To roll back, deactivate the plugin
+   and activate the snippets again.
+
+### Updates
+- Every change merged into `main` that bumps `Version:` **and** `FAJR_PORTAL_VERSION` in `fajr-portal/fajr-portal.php`
+  (both must match; a test checks it) is built, tested and published as release `vX.Y.Z` by
+  `.github/workflows/plugin-release.yml`. A merge without a version bump publishes nothing.
+- WordPress checks GitHub twice a day (cached 6 h, 1 h after a failure); the plugin row has a
+  **"البحث عن تحديث الآن"** link to check immediately. With auto-updates on, WordPress installs it by itself.
+- The updater only accepts `fajr-portal.zip` from `github.com/alyyousri/Fajr-autom/releases/download/…`, ignores
+  drafts and pre-releases, and sends nothing to GitHub. "View details" shows the release notes.
+- Build locally: `python tools/build_plugin.py` → `dist/fajr-portal.zip`.
+
+## Snippet: registration (`wpcode-snippet.php`, legacy install)
+
+`wpcode-snippet.php` sends each Fluent Forms admission-form submission to the Flask webhook in this repo.
+The sections below describe the snippets; the same code runs inside the plugin.
 
 ## Install / update
 1. WPCode → Code Snippets → open the existing Fajr snippet (or Add New → PHP Snippet).
