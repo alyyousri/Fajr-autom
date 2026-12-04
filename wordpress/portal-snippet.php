@@ -140,6 +140,8 @@ function fajr_portal_text($key) {
         'no_upcoming'  => 'No upcoming fees.',
         'not_started'  => 'Not started',
         'help'         => 'Questions about your data? Contact us at info@fajr.com',
+        'pay_fees'     => 'Pay fees',
+        'pay_now'      => 'Pay now',
         'classes'      => 'My classes',
         'no_classes'   => 'You have no current classes.',
         'room'         => 'Class',
@@ -298,6 +300,13 @@ color:#fff;border-radius:20px;padding:24px 26px;margin-bottom:16px;border-bottom
 .fjp-avatar{width:76px;height:76px;border-radius:50%;background:#e7e7f0;border:3px solid #fff;overflow:hidden;flex:none}
 .fjp-avatar img,.fjp-avatar svg{width:100%;height:100%;object-fit:cover;display:block}
 .fjp-hero small{display:block;opacity:.85;font-size:13px}
+.fjp-pay{margin-inline-start:auto;display:inline-flex;align-items:center;gap:8px;background:var(--fjp-red);color:#fff;
+border-radius:999px;padding:10px 22px;font-weight:700;font-size:15px;text-decoration:none;white-space:nowrap;
+box-shadow:0 2px 8px rgba(0,0,0,.15)}
+.fjp-pay:hover,.fjp-pay:focus{background:#9c2131;color:#fff}
+.fjp-tile-link{display:inline-block;margin-top:8px;color:var(--fjp-red);font-weight:700;font-size:14px;text-decoration:none}
+.fjp-tile-link:hover{color:#9c2131;text-decoration:underline}
+.fjp-tile .fjp-tile-link span{display:inline;color:inherit;font-size:inherit}
 .fjp-hero h2{margin:2px 0 8px;font-size:24px;line-height:1.25;color:#fff;font-weight:700}
 .fjp-chip{display:inline-block;background:rgba(255,255,255,.16);border-radius:999px;padding:3px 12px;font-size:13px;
 margin-block:2px;margin-inline-end:6px}
@@ -365,6 +374,9 @@ border-radius:999px;padding:6px 14px;font-weight:700;font-size:14px;text-decorat
 @media (max-width:640px){
 .fjp{padding:12px;border-radius:0}
 .fjp-hero{padding:18px} .fjp-avatar{width:60px;height:60px}
+.fjp-pay{margin-inline-start:0;padding:6px 16px;font-size:13px;font-weight:600;gap:6px;background:rgba(255,255,255,.12);
+border:1px solid rgba(255,255,255,.55);box-shadow:none}
+.fjp-pay:hover,.fjp-pay:focus{background:rgba(255,255,255,.24)}
 .fjp-table thead{display:none}
 .fjp-table tr{display:block;border-bottom:1px solid var(--fjp-line);padding:8px 0}
 .fjp-table tr:last-child{border-bottom:0}
@@ -585,7 +597,13 @@ function fajr_portal_dashboard($data) {
     if (fajr_portal_val($student, 'category') !== '') {
         $out .= '<span class="fjp-chip">' . esc_html(fajr_portal_val($student, 'category')) . '</span>';
     }
-    $out .= '</div></header>';
+    $out .= '</div>';
+    $pay_url = fajr_portal_payment_url();
+    if ($pay_url !== '') {
+        $out .= '<a class="fjp-pay" href="' . esc_url($pay_url) . '"><span aria-hidden="true">💳</span> '
+            . esc_html(fajr_portal_text('pay_fees')) . '</a>';
+    }
+    $out .= '</header>';
 
     // ===== المبالغ المستحقة (لكل عملة) =====
     $due_by_currency = array();
@@ -617,7 +635,7 @@ function fajr_portal_dashboard($data) {
             foreach ($due_by_currency as $currency => $amount) {
                 $parts[] = fajr_portal_money($amount, $currency);
             }
-            $tiles[] = array('is-bad', fajr_portal_text('total_due'), implode(' + ', $parts), '');
+            $tiles[] = array('is-bad', fajr_portal_text('total_due'), implode(' + ', $parts), '', fajr_portal_payment_url());
         } else {
             $tiles[] = array('is-ok', fajr_portal_text('total_due'), fajr_portal_text('nothing_due'), fajr_portal_text('all_paid'));
         }
@@ -625,8 +643,10 @@ function fajr_portal_dashboard($data) {
     if ($tiles) {
         $out .= '<div class="fjp-tiles">';
         foreach ($tiles as $tile) {
+            $link = !empty($tile[4]) ? '<a class="fjp-tile-link" href="' . esc_url($tile[4]) . '">'
+                . esc_html(fajr_portal_text('pay_now')) . ' <span aria-hidden="true">&rarr;</span></a>' : '';
             $out .= '<div class="fjp-tile ' . esc_attr($tile[0]) . '"><span>' . esc_html($tile[1]) . '</span><strong class="fjp-num">'
-                . esc_html($tile[2]) . '</strong>' . ($tile[3] !== '' ? '<em>' . esc_html($tile[3]) . '</em>' : '') . '</div>';
+                . esc_html($tile[2]) . '</strong>' . ($tile[3] !== '' ? '<em>' . esc_html($tile[3]) . '</em>' : '') . $link . '</div>';
         }
         $out .= '</div>';
     }
@@ -947,13 +967,46 @@ function fajr_portal_button_shortcode($atts = array()) {
         . 'onmouseout="this.style.background=\'#BA343A\'">' . esc_html($atts['label']) . '</a>';
 }
 
-// مش عامل دخول + صفحة البوابة -> شاشة تسجيل الدخول على طول
+// صفحات لازم الطالب يكون عامل دخول عشان يفتحها (الـ slug بتاعها، بفاصلة). صفحة الدفع: fajr.com/payment-form/
+if (!defined('FAJR_LOGIN_REQUIRED_PAGES')) {
+    define('FAJR_LOGIN_REQUIRED_PAGES', 'payment-form');
+}
+
+/** رابط صفحة الدفع: FAJR_PAYMENT_PAGE_URL لو متحدد، وإلا أول صفحة في FAJR_LOGIN_REQUIRED_PAGES */
+function fajr_portal_payment_url() {
+    if (defined('FAJR_PAYMENT_PAGE_URL') && FAJR_PAYMENT_PAGE_URL !== '') {
+        return FAJR_PAYMENT_PAGE_URL;
+    }
+    $slugs = fajr_portal_login_required_slugs();
+    return $slugs ? home_url('/' . $slugs[0] . '/') : '';
+}
+
+function fajr_portal_login_required_slugs() {
+    return array_values(array_filter(array_map('trim', explode(',', (string) FAJR_LOGIN_REQUIRED_PAGES))));
+}
+
+// مش عامل دخول + صفحة البوابة أو صفحة الدفع -> شاشة تسجيل الدخول على طول، وبعد الدخول بيرجع لنفس الصفحة
 add_action('template_redirect', function () {
-    if (!is_user_logged_in() && fajr_portal_is_portal_page()) {
+    if (is_user_logged_in()) {
+        return;
+    }
+    if (fajr_portal_is_portal_page()) {
         wp_safe_redirect(wp_login_url(fajr_portal_page_url()));
         exit;
     }
+    $page = is_page() ? get_queried_object() : null;
+    if ($page && isset($page->post_name) && in_array($page->post_name, fajr_portal_login_required_slugs(), true)) {
+        wp_safe_redirect(wp_login_url(get_permalink($page)));
+        exit;
+    }
 });
+
+/** هل الطالب جاي لشاشة الدخول من صفحة الدفع؟ (عشان رسالة المساعدة تقول "سجّل دخولك عشان تدفع") */
+function fajr_portal_login_is_for_payment() {
+    $to = isset($_REQUEST['redirect_to']) ? (string) wp_unslash($_REQUEST['redirect_to']) : '';
+    $path = trim((string) parse_url($to, PHP_URL_PATH), '/');
+    return $path !== '' && in_array(basename($path), fajr_portal_login_required_slugs(), true);
+}
 
 function fajr_portal_login_is_for_portal() {
     $to = isset($_REQUEST['redirect_to']) ? (string) wp_unslash($_REQUEST['redirect_to']) : '';
@@ -1008,6 +1061,17 @@ function fajr_portal_login_help($message) {
         return $message . fajr_portal_help_box('Choose your password', array(
             'Pick a password you will remember (at least 8 characters). It is for this website only.',
             'Then log in with your email or username and this password.',
+        ));
+    }
+    if ($action === 'login' && fajr_portal_login_is_for_payment()) {
+        return $message . fajr_portal_help_box('Log in to pay your fees', array(
+            'Payments are made from your Student Portal account, so each payment is recorded for the right student.',
+            'Log in with the email address (or username) of your <strong>website</strong> account: '
+                . 'you will come back to the payment page right away.',
+            'This account is <strong>separate from your Moodle (learn.fajr.com) account</strong>.',
+            'No account yet? ' . $register . ' with the email you registered with at Fajr (parents: your own email, '
+                . 'then add your children in the portal).',
+            $lost,
         ));
     }
     if ($action === 'login') {

@@ -202,6 +202,15 @@ the rest is still shown. Up to 50 records per section.
 5. Refunds in WooCommerce/Stripe: credit note in Odoo or by hand (now: by hand).
 6. WooCommerce checkout type (classic vs block) on the live site.
 
+## WordPress plugin (2026-12-04, owner: "convert the snippets to a plugin")
+- The three snippets are packaged as one plugin, **Fajr Student Portal** (`wordpress/fajr-portal/`), built by
+  `tools/build_plugin.py` (snippets copied in unchanged) and published as a GitHub release by
+  `.github/workflows/plugin-release.yml` when the version in `fajr-portal.php` changes on `main`.
+- The site updates itself from those releases (WordPress auto-updates, or "البحث عن تحديث الآن"), so the many
+  small changes expected next month no longer need copy-paste into Code Snippets.
+- Safe switch: the plugin stays off while any old snippet is active, then takes over once they are deactivated.
+- Every future change to `wordpress/*-snippet.php` must bump the plugin version in the same PR.
+
 ## Known facts
 - Odoo: https://sys.fajr.com, **version 13.0** (OpenEduCat, `op.student`). The database name `Fajr` noted earlier does
   not exist on the server (round 2); `ODOO_DB` now holds the production database's name (cloud environment and Render).

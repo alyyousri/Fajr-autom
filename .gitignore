@@ -5,4 +5,4 @@ __pycache__/
 *.pyc
 *.log
 ngrok.exe
-ngrok-v3-stable-windows-amd64/
+ngrok-v3-stable-windows-amd64/dist/

@@ -169,6 +169,12 @@ No network access needed (Moodle, Odoo and Brevo are mocked):
 python -m unittest discover -s tests -v
 ```
 
+## WordPress plugin
+The WordPress code (`wordpress/*-snippet.php`) ships as one self-updating plugin, **Fajr Student Portal**.
+`python tools/build_plugin.py` builds `dist/fajr-portal.zip`; on `main`, a version bump in
+`wordpress/fajr-portal/fajr-portal.php` publishes a GitHub release that the site installs by itself.
+See `wordpress/README.md`.
+
 ## Deployment
 The app is a standard WSGI app: `gunicorn app:app --bind 0.0.0.0:$PORT --workers 2 --timeout 120`.
 It needs a host that can run Python processes (a VPS, Render – see `render.yaml` – or similar);
