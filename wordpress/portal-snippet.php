@@ -301,8 +301,8 @@ color:#fff;border-radius:20px;padding:24px 26px;margin-bottom:16px;border-bottom
 .fjp-avatar img,.fjp-avatar svg{width:100%;height:100%;object-fit:cover;display:block}
 .fjp-hero small{display:block;opacity:.85;font-size:13px}
 .fjp-pay{margin-inline-start:auto;display:inline-flex;align-items:center;gap:8px;background:var(--fjp-red);color:#fff;
-border-radius:8px;padding:12px 22px;font-weight:700;font-size:15px;text-decoration:none;white-space:nowrap;
-box-shadow:0 2px 8px rgba(0,0,0,.18)}
+border-radius:999px;padding:10px 22px;font-weight:700;font-size:15px;text-decoration:none;white-space:nowrap;
+box-shadow:0 2px 8px rgba(0,0,0,.15)}
 .fjp-pay:hover,.fjp-pay:focus{background:#9c2131;color:#fff}
 .fjp-tile-link{display:inline-block;margin-top:8px;color:var(--fjp-red);font-weight:700;font-size:14px;text-decoration:none}
 .fjp-tile-link:hover{color:#9c2131;text-decoration:underline}
@@ -374,7 +374,9 @@ border-radius:999px;padding:6px 14px;font-weight:700;font-size:14px;text-decorat
 @media (max-width:640px){
 .fjp{padding:12px;border-radius:0}
 .fjp-hero{padding:18px} .fjp-avatar{width:60px;height:60px}
-.fjp-pay{margin-inline-start:0;width:100%;justify-content:center}
+.fjp-pay{margin-inline-start:0;padding:6px 16px;font-size:13px;font-weight:600;gap:6px;background:rgba(255,255,255,.12);
+border:1px solid rgba(255,255,255,.55);box-shadow:none}
+.fjp-pay:hover,.fjp-pay:focus{background:rgba(255,255,255,.24)}
 .fjp-table thead{display:none}
 .fjp-table tr{display:block;border-bottom:1px solid var(--fjp-line);padding:8px 0}
 .fjp-table tr:last-child{border-bottom:0}
