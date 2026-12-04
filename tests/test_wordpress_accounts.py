@@ -23,6 +23,7 @@ function wp_list_pluck($list, $key) { return array_map(function ($x) use ($key) 
 function sanitize_key($v) { return strtolower(preg_replace('/[^a-z0-9_\-]/i', '', (string) $v)); }
 function delete_user_meta($id, $key) { unset($GLOBALS['meta'][$id][$key]); }
 function wp_json_encode($v) { return json_encode($v); }
+function home_url($p = '') { return 'https://fajr.com' . $p; }
 if (!defined('HOUR_IN_SECONDS')) { define('HOUR_IN_SECONDS', 3600); define('MINUTE_IN_SECONDS', 60); }
 function is_user_logged_in() { return !empty($GLOBALS['logged_in']); }
 function get_current_user_id() { return empty($GLOBALS['logged_in']) ? 0 : 7; }
@@ -195,7 +196,22 @@ class WordPressAccountTests(unittest.TestCase):
         self.assertIn("M40 14c-12", html)          # الصورة الرمادية للبنت
         self.assertNotIn("M40 14c-12", out["meta"]["male"])
         self.assertIn(">90<", html)  # الدرجة رقم بس لحد ما FAJR_PORTAL_GRADE_MAX يتحدد
+        self.assertIn('class="fjp-pay" href="https://fajr.com/payment-form/"', html)
+        self.assertNotIn("fjp-tile-link", html)  # مفيش مبلغ مستحق
         self.assertIn("Nothing due", html)
+
+    def test_amount_due_shows_a_pay_now_link(self):
+        snippet = os.path.join(ROOT, "wordpress", "portal-snippet.php")
+        out = self.run_php(
+            "function esc_html($s) { return htmlspecialchars((string) $s, ENT_QUOTES, 'UTF-8'); }\n"
+            "function esc_attr($s) { return esc_html($s); } function esc_url($s) { return esc_html($s); }\n"
+            "class WP_User { public $ID = 7; public $display_name = 'x'; }\n"
+            "function wp_get_current_user() { return new WP_User(); }\n"
+            f"require {snippet!r};\n"
+            "$GLOBALS['meta']['html'] = fajr_portal_dashboard(array('status' => 'ok', 'student' => array('name' => 'S'),"
+            " 'invoices' => array(array('number' => 'I1', 'due' => 50, 'total' => 100, 'currency' => 'EGP'))));\n")
+        html = out["meta"]["html"]
+        self.assertIn('class="fjp-tile-link" href="https://fajr.com/payment-form/">Pay now', html)
 
     def test_timetable_shows_current_and_upcoming_classes_only(self):
         snippet = os.path.join(ROOT, "wordpress", "portal-snippet.php")
@@ -239,7 +255,6 @@ class WordPressAccountTests(unittest.TestCase):
         snippet = os.path.join(ROOT, "wordpress", "portal-snippet.php")
         setup = (
             "function wp_login_url($r) { return 'https://fajr.com/wp-login.php?redirect_to=' . $r; }\n"
-            "function home_url($p = '') { return 'https://fajr.com' . $p; }\n"
             "function esc_url_raw($u) { return $u; } function wp_unslash($v) { return $v; }\n"
             "class WP_User { public $ID = 7; public $user_email = 'sara@example.com'; }\n"
             "function wp_get_current_user() { return new WP_User(); }\n"
