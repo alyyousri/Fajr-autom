@@ -1147,6 +1147,27 @@ if (!defined('FAJR_FF_PAY_FOR_FIELD')) {
 if (!defined('FAJR_FF_AMOUNT_PREFIX')) {
     define('FAJR_FF_AMOUNT_PREFIX', 'amount_');
 }
+//   - Dropdown لكل خانة: branch_1 .. branch_5 (الفرع اللي الدفعة رايحة له، إجباري)، يظهر بنفس شرط amount_N.
+//     الاختيارات بتتملي تلقائيًا من القائمة دي (القيمة = كود الفرع اللي الخدمة بتفهمه)، فمش لازم تكتبها في الفورم.
+if (!defined('FAJR_FF_BRANCH_PREFIX')) {
+    define('FAJR_FF_BRANCH_PREFIX', 'branch_');
+}
+// أي حقل في الفورم Container Class بتاعه fajr-hidden مابيظهرش، وقيمته بتتبعت عادي
+// (مثلًا خانة Email اللي إعدادات الدفع بتشترطها، بقيمة افتراضية {user.user_email})
+function fajr_ff_hidden_css() {
+    echo "<style id=\"fajr-hidden-fields\">.fajr-hidden{display:none!important}</style>\n";
+}
+add_action('wp_head', 'fajr_ff_hidden_css');
+
+// خانة مخفية (Hidden Field) بالاسم ده في الفورم بتتملي وقت الإرسال بتفاصيل الدفعة: الكود - الفرع - المبلغ لكل طالب.
+// تظهر في الإدخال، وتقدر تبعتها لـ Stripe من Payment Settings > Push Form Data to Stripe
+if (!defined('FAJR_FF_DETAILS_FIELD')) {
+    define('FAJR_FF_DETAILS_FIELD', 'payment_details');
+}
+function fajr_ff_branches() {
+    return array('NCR' => 'Nasr City', 'HAY8' => 'Hay El Thamen (8th District)', 'DOK' => 'Dokki',
+                 'MAD' => 'Maadi', 'ONL' => 'Online');
+}
 
 function fajr_ff_account_students() {
     return is_user_logged_in() ? fajr_portal_students_of(wp_get_current_user()) : array();
@@ -1216,8 +1237,50 @@ $fajr_ff_render_amount = function ($data, $form = null) {
 add_filter('fluentform/rendering_field_data_custom_payment_component', $fajr_ff_render_amount, 10, 2);
 add_filter('fluentform_rendering_field_data_custom_payment_component', $fajr_ff_render_amount, 10, 2);
 
+// خانة الفرع: "Branch for <اسم الطالب>" والاختيارات من fajr_ff_branches()
+$fajr_ff_render_branch = function ($data, $form = null) {
+    if (!is_array($data) || !isset($data['attributes']['name']) || !fajr_ff_login_required($form)) {
+        return $data;
+    }
+    $name = (string) $data['attributes']['name'];
+    if (strpos($name, FAJR_FF_BRANCH_PREFIX) !== 0) {
+        return $data;
+    }
+    if (!isset($data['settings']) || !is_array($data['settings'])) {
+        $data['settings'] = array();
+    }
+    $slot = (int) substr($name, strlen(FAJR_FF_BRANCH_PREFIX));
+    $students = fajr_ff_account_students();
+    if ($slot >= 1 && isset($students[$slot - 1])) {
+        $who = $students[$slot - 1]['name'] !== '' ? $students[$slot - 1]['name'] : $students[$slot - 1]['code'];
+        $data['settings']['label'] = 'Branch for ' . $who;
+    }
+    $data['settings']['help_message'] = 'The branch this payment is for.';
+    $options = array();
+    foreach (fajr_ff_branches() as $value => $label) {
+        $options[] = array('label' => $label, 'value' => $value, 'calc_value' => '');
+    }
+    $data['settings']['advanced_options'] = $options;
+    if (isset($data['options']) && is_array($data['options'])) { // شكل الإصدارات القديمة
+        $data['options'] = fajr_ff_branches();
+    }
+    if (empty($data['settings']['placeholder'])) {
+        $data['settings']['placeholder'] = '- Choose the branch -';
+    }
+    return $data;
+};
+add_filter('fluentform/rendering_field_data_select', $fajr_ff_render_branch, 10, 2);
+add_filter('fluentform_rendering_field_data_select', $fajr_ff_render_branch, 10, 2);
+
+/** الفرع المختار لخانة معينة (كود من fajr_ff_branches) أو '' */
+function fajr_ff_branch_of($formData, $slot) {
+    $raw = isset($formData[FAJR_FF_BRANCH_PREFIX . $slot]) ? $formData[FAJR_FF_BRANCH_PREFIX . $slot] : '';
+    $raw = is_scalar($raw) ? strtoupper(trim((string) $raw)) : '';
+    return array_key_exists($raw, fajr_ff_branches()) ? $raw : '';
+}
+
 /**
- * التوزيع من بيانات الفورم: array of array(student_code, amount) أو رسالة خطأ (string).
+ * التوزيع من بيانات الفورم: array of array(student_code, amount, branch) أو رسالة خطأ (string).
  * لو الفورم مافيهوش pay_for (فورم لطالب واحد) بيرجع null.
  */
 function fajr_ff_allocations($formData) {
@@ -1244,9 +1307,26 @@ function fajr_ff_allocations($formData) {
         if (!is_numeric($raw) || (float) $raw <= 0) {
             return 'Please enter the amount for ' . ($students[$slot - 1]['name'] !== '' ? $students[$slot - 1]['name'] : $students[$slot - 1]['code']) . '.';
         }
-        $allocations[] = array('student_code' => $students[$slot - 1]['code'], 'amount' => round((float) $raw, 2));
+        $branch = fajr_ff_branch_of($formData, $slot);
+        if ($branch === '') {
+            return 'Please choose the branch for ' . ($students[$slot - 1]['name'] !== '' ? $students[$slot - 1]['name'] : $students[$slot - 1]['code']) . '.';
+        }
+        $allocations[] = array('student_code' => $students[$slot - 1]['code'], 'amount' => round((float) $raw, 2),
+                               'branch' => $branch);
     }
     return $allocations ? $allocations : 'Please choose at least one student to pay for.';
+}
+
+/** "كود - الفرع - المبلغ" لكل طالب، مفصولين بـ " | " (حد Stripe للقيمة الواحدة 500 حرف) */
+function fajr_ff_details_text($allocations) {
+    $branches = fajr_ff_branches();
+    $parts = array();
+    foreach ($allocations as $item) {
+        $branch = isset($branches[$item['branch']]) ? $branches[$item['branch']] : $item['branch'];
+        $parts[] = $item['student_code'] . ' - ' . $branch . ' - ' . $item['amount'];
+    }
+    $text = implode(' | ', $parts);
+    return function_exists('mb_substr') ? mb_substr($text, 0, 500) : substr($text, 0, 500);
 }
 
 $fajr_ff_validate_pay_for = function ($errors, $formData = array(), $form = null, $fields = array()) {
@@ -1272,6 +1352,7 @@ $fajr_ff_store_allocations = function ($formData, $formId = null, $inputConfigs 
     if (is_array($allocations)) {
         $formData['fajr_allocations'] = wp_json_encode($allocations);
         $formData[FAJR_STUDENT_CODE_FIELD] = $allocations[0]['student_code'];
+        $formData[FAJR_FF_DETAILS_FIELD] = fajr_ff_details_text($allocations);
     }
     return $formData;
 };

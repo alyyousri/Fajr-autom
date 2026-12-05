@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       Fajr Student Portal
  * Description:       ربط موقع فجر بـ Odoo و Moodle: فورم التسجيل، بوابة الطالب، ومدفوعات Stripe (WooCommerce و Fluent Forms).
- * Version:           1.0.0
+ * Version:           1.1.0
  * Requires at least: 5.8
  * Requires PHP:      7.4
  * Author:            Fajr Center
@@ -20,7 +20,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('FAJR_PORTAL_VERSION', '1.0.0');
+define('FAJR_PORTAL_VERSION', '1.1.0');
 define('FAJR_PORTAL_FILE', __FILE__);
 define('FAJR_PORTAL_BASENAME', plugin_basename(__FILE__));
 

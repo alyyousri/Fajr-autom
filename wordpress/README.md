@@ -180,16 +180,31 @@ fee form's student checkbox, also explain what to do. All texts are in `fajr_por
 
 ## Fee payment form for several students
 
-Payments from the fee form are recorded as **credit** on each student's account (no fees invoice; the staff invoice
-is settled from the credit later in Odoo). In Fluent Forms (form 4):
+Each student in a payment gets the **branch** the payer chooses (a student may change branch, so the code is not
+used for it). The service records the accountant's own entries as **drafts** (since plugin 1.1.0):
+1. Stripe journal (Nasr City): debit Stripe / credit `10502 وسيط للتحويلات`, one line per student (code, branch, course).
+2. Nasr City, journal *عام*: debit `10502` / credit the branch account (`10602` Maadi, `10603` Dokki, `10604` Online,
+   `10607` Hay El Thamen). A Nasr City student: credit the student's account directly.
+3. The branch company's general journal: debit `10601 مدينة نصر` / credit the student's account in that branch.
+The 2.5 % online fee is **not** recorded (Stripe deducts it; it never reaches the bank).
+
+In Fluent Forms (form 4):
 1. Checkbox field, *Name Attribute* `pay_for`, options with **values** `1`, `2`, `3`, `4`, `5` (any labels: the
-   snippet replaces them with the account's students' names and hides options without a student).
+   plugin replaces them with the account's students' names and hides options without a student).
 2. Five *Custom Payment Amount* fields named `amount_1` … `amount_5`; each with conditional logic
    *show if `pay_for` contains `1`* (… `2`, …). Their labels become "Amount for <name>".
-3. The online fee field (`custom-payment-amount_1`): calculation = 2.5 % of `amount_1 + … + amount_5`.
-4. The `student_code` field can be removed (it is filled with the first selected student automatically).
-On submission the selected students' codes and amounts are stored in the entry (`fajr_allocations`), and the payment
-is sent as one credit per student.
+3. Five *Dropdown* fields named `branch_1` … `branch_5`, each with the same condition as its `amount_N`. Options
+   can be anything: the plugin fills them (Nasr City, Hay El Thamen, Dokki, Maadi, Online) and requires a choice.
+4. The online fee field (`custom-payment-amount_1`): calculation = 2.5 % of `amount_1 + … + amount_5`.
+5. Name and email: not needed after login. Name: a *Hidden* field with the value `{user.display_name}`. Email: keep a
+   real *Email* field (Payment Settings require one) with *Default Value* `{user.user_email}` and *Container Class*
+   `fajr-hidden`: the plugin hides any field with that class, and its value is still submitted.
+6. Optional: a *Hidden Field* named `payment_details`. On submission it gets "code - branch - amount" for each
+   student (`A-1 - Nasr City - 150 | B-2 - Dokki - 100`): it shows in the entry and can be mapped in
+   *Payment Settings → Push Form Data to Stripe* (Stripe metadata, 500 characters max).
+On submission the selected students' codes, amounts and branches are stored in the entry (`fajr_allocations`).
+Branch → company/journal mapping: `BRANCHES` in `payments_service.py` (environment overrides `PAYMENT_COMPANY_*`,
+`PAYMENT_JOURNAL_*`).
 
 ## Payment page requires login
 
