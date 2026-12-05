@@ -215,6 +215,12 @@ Branch → company/journal mapping: `BRANCHES` in `payments_service.py` (environ
 
 ## Payment page requires login
 
+Since plugin 1.2.1 the form's direct Fluent Forms links (*Share → Landing Page*, `?ff_landing=4`, and
+`?fluent-form=4`) redirect to the payment page, so they also ask for login first. Share
+`https://fajr.com/payment-form/` with students. And wherever the payment form is shown to a visitor who is not
+logged in (another page, a cached page), a "Log in to pay your fees" box with *Log in* / *Create an account*
+replaces the form.
+
 A visitor who is not logged in and opens the payment page (slug `payment-form`, setting `FAJR_LOGIN_REQUIRED_PAGES`,
 several slugs separated by commas) is sent straight to the login screen, which says "Log in to pay your fees", and
 comes back to the payment page after logging in. The checks inside the form stay as a safety net.
