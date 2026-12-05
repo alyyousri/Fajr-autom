@@ -1027,6 +1027,36 @@ add_action('template_redirect', function () {
     }
 });
 
+/**
+ * روابط Fluent Forms المباشرة لفورم الدفع (Share > Landing Page: ?ff_landing=4، و ?fluent-form=4) بتفتح الفورم
+ * من غير صفحة الدفع، فمابتطلبش تسجيل دخول، والطالب يملا الفورم ومايعرفش يدفع. أي رابط من دول بيتحول لصفحة الدفع
+ * الرسمية (اللي بتطلب الدخول الأول، وبعده بيرجع لها). بيرجع الرابط اللي هيتحول له أو '' لو الطلب مش كده.
+ */
+function fajr_ff_direct_link_target() {
+    $requested = 0;
+    foreach (array('ff_landing', 'fluent-form') as $param) {
+        if (isset($_GET[$param]) && is_scalar($_GET[$param])) {
+            $requested = (int) $_GET[$param];
+            break;
+        }
+    }
+    if ($requested <= 0 || !fajr_ff_login_required($requested)) {
+        return '';
+    }
+    $page = fajr_portal_payment_url();
+    if ($page !== '') {
+        return $page;
+    }
+    return is_user_logged_in() ? '' : wp_login_url(home_url('/'));
+}
+add_action('init', function () {
+    $target = fajr_ff_direct_link_target();
+    if ($target !== '') {
+        wp_safe_redirect($target);
+        exit;
+    }
+}, 0);
+
 /** هل الطالب جاي لشاشة الدخول من صفحة الدفع؟ (عشان رسالة المساعدة تقول "سجّل دخولك عشان تدفع") */
 function fajr_portal_login_is_for_payment() {
     $to = isset($_REQUEST['redirect_to']) ? (string) wp_unslash($_REQUEST['redirect_to']) : '';

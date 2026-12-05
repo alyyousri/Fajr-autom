@@ -429,6 +429,23 @@ class WordPressAccountTests(unittest.TestCase):
         self.assertEqual(meta["good"], [])
         self.assertIn("did not select", meta["stray"]["pay_for"]["fajr_pay_for"])
 
+    def direct_link(self, query, logged_in=False):
+        snippet = os.path.join(ROOT, "wordpress", "portal-snippet.php")
+        out = self.run_php(
+            "function wp_login_url($r = '') { return 'https://fajr.com/wp-login.php?redirect_to=' . $r; }\n"
+            + ("$GLOBALS['logged_in'] = true;\n" if logged_in else "")
+            + f"$_GET = {self.php_array(query)};\nrequire {snippet!r};\n"
+            "$GLOBALS['meta']['to'] = fajr_ff_direct_link_target();\n")
+        return out["meta"]["to"]
+
+    def test_direct_form_links_go_to_the_payment_page(self):
+        # رابط Fluent Forms المباشر (Landing Page) لفورم الدفع بيتحول لصفحة الدفع اللي بتطلب الدخول
+        self.assertEqual(self.direct_link({"ff_landing": "4"}), "https://fajr.com/payment-form/")
+        self.assertEqual(self.direct_link({"fluent-form": "4"}, logged_in=True), "https://fajr.com/payment-form/")
+        self.assertEqual(self.direct_link({"ff_landing": "7"}), "")  # فورم تاني: مالناش دعوة
+        self.assertEqual(self.direct_link({}), "")
+        self.assertEqual(self.direct_link({"ff_landing": "x"}), "")
+
     def login_help(self, query):
         snippet = os.path.join(ROOT, "wordpress", "portal-snippet.php")
         out = self.run_php(
