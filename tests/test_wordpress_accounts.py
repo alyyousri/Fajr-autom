@@ -421,6 +421,7 @@ class WordPressAccountTests(unittest.TestCase):
         self.assertIn("branch for Omar", meta["no_branch"]["pay_for"]["fajr_pay_for"])
         self.assertIn("branch for Sara", meta["bad_branch"]["pay_for"]["fajr_pay_for"])
         self.assertEqual(meta["ok"]["student_code"], "B-2")
+        self.assertEqual(meta["ok"]["payment_details"], "B-2 - Hay El Thamen (8th District) - 1250 | A-1 - Nasr City - 100")
         self.assertIn("amount for Omar", meta["missing"]["pay_for"]["fajr_pay_for"])
         self.assertIn("choose the student", meta["bad_slot"]["pay_for"]["fajr_pay_for"])
         self.assertIn("at least one", meta["none"]["pay_for"]["fajr_pay_for"])

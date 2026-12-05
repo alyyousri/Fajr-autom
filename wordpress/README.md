@@ -199,6 +199,9 @@ In Fluent Forms (form 4):
 5. Name and email: not needed after login. Name: a *Hidden* field with the value `{user.display_name}`. Email: keep a
    real *Email* field (Payment Settings require one) with *Default Value* `{user.user_email}` and *Container Class*
    `fajr-hidden`: the plugin hides any field with that class, and its value is still submitted.
+6. Optional: a *Hidden Field* named `payment_details`. On submission it gets "code - branch - amount" for each
+   student (`A-1 - Nasr City - 150 | B-2 - Dokki - 100`): it shows in the entry and can be mapped in
+   *Payment Settings → Push Form Data to Stripe* (Stripe metadata, 500 characters max).
 On submission the selected students' codes, amounts and branches are stored in the entry (`fajr_allocations`).
 Branch → company/journal mapping: `BRANCHES` in `payments_service.py` (environment overrides `PAYMENT_COMPANY_*`,
 `PAYMENT_JOURNAL_*`).

@@ -1159,6 +1159,11 @@ function fajr_ff_hidden_css() {
 }
 add_action('wp_head', 'fajr_ff_hidden_css');
 
+// خانة مخفية (Hidden Field) بالاسم ده في الفورم بتتملي وقت الإرسال بتفاصيل الدفعة: الكود - الفرع - المبلغ لكل طالب.
+// تظهر في الإدخال، وتقدر تبعتها لـ Stripe من Payment Settings > Push Form Data to Stripe
+if (!defined('FAJR_FF_DETAILS_FIELD')) {
+    define('FAJR_FF_DETAILS_FIELD', 'payment_details');
+}
 function fajr_ff_branches() {
     return array('NCR' => 'Nasr City', 'HAY8' => 'Hay El Thamen (8th District)', 'DOK' => 'Dokki',
                  'MAD' => 'Maadi', 'ONL' => 'Online');
@@ -1312,6 +1317,18 @@ function fajr_ff_allocations($formData) {
     return $allocations ? $allocations : 'Please choose at least one student to pay for.';
 }
 
+/** "كود - الفرع - المبلغ" لكل طالب، مفصولين بـ " | " (حد Stripe للقيمة الواحدة 500 حرف) */
+function fajr_ff_details_text($allocations) {
+    $branches = fajr_ff_branches();
+    $parts = array();
+    foreach ($allocations as $item) {
+        $branch = isset($branches[$item['branch']]) ? $branches[$item['branch']] : $item['branch'];
+        $parts[] = $item['student_code'] . ' - ' . $branch . ' - ' . $item['amount'];
+    }
+    $text = implode(' | ', $parts);
+    return function_exists('mb_substr') ? mb_substr($text, 0, 500) : substr($text, 0, 500);
+}
+
 $fajr_ff_validate_pay_for = function ($errors, $formData = array(), $form = null, $fields = array()) {
     if (!fajr_ff_login_required($form) || !is_user_logged_in()) {
         return $errors; // التحقق من الدخول في $fajr_ff_validate
@@ -1335,6 +1352,7 @@ $fajr_ff_store_allocations = function ($formData, $formId = null, $inputConfigs 
     if (is_array($allocations)) {
         $formData['fajr_allocations'] = wp_json_encode($allocations);
         $formData[FAJR_STUDENT_CODE_FIELD] = $allocations[0]['student_code'];
+        $formData[FAJR_FF_DETAILS_FIELD] = fajr_ff_details_text($allocations);
     }
     return $formData;
 };
