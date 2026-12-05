@@ -135,6 +135,13 @@ After a Stripe payment the order gets a note: *Recorded in Odoo as a draft (invo
 
 ## Portal design and settings (`portal-snippet.php`)
 
+Since plugin 1.2.0 every section is its own box whose content scrolls inside it (about 360 px high, 320 px on
+phones; table headers stay visible). "My classes" and "Study history" are full width, the other sections sit two per
+row on wide screens. Colours are only the home page's: navy `#252A51`, red `#BA343A`, light `#EBECF2` / `#FCFCFC`
+and white (statuses: navy = done, red = needs attention, outlined/light = information). The default avatar is a
+one-colour silhouette (navy on light): short hair for boys, shoulder-length hair for girls.
+
+
 - The dashboard uses the site's identity (Blocksy palette: navy `#252A51`, red `#BA343A`, light `#EBECF2`; font
   Tajawal; 20px cards). Colours are CSS variables at the top of `fajr_portal_css()` (`--fjp-accent`, `--fjp-red`, …).
 - Avatar by the student's gender in Odoo: a built-in grey male/female silhouette. To use your own images, upload them
