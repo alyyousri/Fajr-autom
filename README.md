@@ -121,6 +121,9 @@ payment WordPress posts the order to `POST /payments/webhook` (header `X-Webhook
 service (`payments_service.py`) creates in Odoo, **as drafts for the accountant**: a customer invoice (`account.move`,
 `out_invoice`) and an `account.payment` in the Stripe journal linked to it. Nothing is posted automatically.
 
+- **Fee form (Fluent Forms, `kind: credit`)**: no invoice. Each student has the branch the payer chose, and the
+  service creates the accountant's three draft journal entries (Stripe → `10502` transfers account → branch account
+  → the student's account in the branch company). The online fee is not recorded. See `wordpress/README.md`.
 - The student is found by the **student code** typed at checkout: exact match first, otherwise the same code
   ignoring spaces and letter case (searched by its final serial digits); a different serial or prefix never matches.
   Unknown or duplicated code → `422`.

@@ -2,8 +2,9 @@
 /**
  * WPCode Snippet: تسجيل مدفوعات WooCommerce و Fluent Forms (Stripe) في Odoo
  *
- * Fluent Forms (فورم دفع المصروفات، رقم 4): بعد ما الدفعة تبقى Paid بتتبعت للخدمة كـ **رصيد** على حساب كل طالب
- * اتدفع له (دفعة مسودة لكل طالب، من غير فاتورة مصروفات)، ورسوم الدفع الأونلاين فاتورة صغيرة. النتيجة في سجل الإدخال.
+ * Fluent Forms (فورم دفع المصروفات، رقم 4): بعد ما الدفعة تبقى Paid بتتبعت للخدمة، ولكل طالب الفرع اللي اختاره الدافع.
+ * الخدمة بتعمل قيود مسودة زي المحاسب: Stripe -> وسيط للتحويلات -> حساب الفرع -> حساب الطالب في الفرع.
+ * رسوم الدفع الأونلاين مابتتسجلش (Stripe بيخصمها). النتيجة في سجل الإدخال.
  *
  * - بيضيف خانة "كود الطالب" إلزامية في صفحة الدفع (Checkout الكلاسيكي). الطالب اللي عامل دخول وكوده محفوظ على حسابه
  *   (من البوابة أو من فورم التسجيل) مابيكتبوش: الكود المحفوظ هو اللي بيتسجل بيه دايمًا.
@@ -231,8 +232,18 @@ function fajr_ff_amount($raw) {
     return is_numeric($raw) ? round((float) $raw, 2) : 0.0;
 }
 
+/** فورم لطالب واحد: الفرع من خانة branch_1 أو branch (لو موجودة) */
+function fajr_ff_single_branch($data) {
+    foreach (array('branch_1', 'branch') as $field) {
+        if (isset($data[$field]) && is_scalar($data[$field]) && preg_match('/^[A-Za-z0-9]{2,10}$/', trim((string) $data[$field]))) {
+            return strtoupper(trim((string) $data[$field]));
+        }
+    }
+    return '';
+}
+
 /**
- * محتوى الدفعة بالشكل اللي الخدمة مستنياه: رصيد على حساب كل طالب (kind=credit، من غير فاتورة مصروفات).
+ * محتوى الدفعة بالشكل اللي الخدمة مستنياه (kind=credit): لكل طالب المبلغ والفرع اللي اختاره الدافع.
  * فورم لأكتر من طالب: fajr_allocations (اتحفظت وقت الإرسال من الطلاب المربوطين بالحساب).
  * فورم لطالب واحد: كود student_code ومبلغ المصروفات.
  */
@@ -249,8 +260,10 @@ function fajr_ff_payload($submission) {
     if (is_array($stored)) {
         foreach ($stored as $item) {
             if (is_array($item) && !empty($item['student_code']) && isset($item['amount'])) {
+                $branch = isset($item['branch']) && is_scalar($item['branch']) ? strtoupper(sanitize_text_field((string) $item['branch'])) : '';
                 $allocations[] = array('student_code' => fajr_pay_clean_code($item['student_code']),
-                                       'amount' => round((float) $item['amount'], 2), 'note' => $course);
+                                       'amount' => round((float) $item['amount'], 2), 'note' => $course,
+                                       'branch' => preg_match('/^[A-Z0-9]{2,10}$/', $branch) ? $branch : '');
             }
         }
     }
@@ -260,6 +273,7 @@ function fajr_ff_payload($submission) {
             'student_code' => fajr_pay_clean_code(isset($data[FAJR_STUDENT_CODE_FIELD]) ? $data[FAJR_STUDENT_CODE_FIELD] : ''),
             'amount'       => $fees > 0 ? $fees : round($total - $online, 2),
             'note'         => $course,
+            'branch'       => fajr_ff_single_branch($data),
         );
     }
     return array(
@@ -326,10 +340,10 @@ function fajr_ff_send_payment($submission_id) {
 
     if ($code === 200) {
         update_option($state_key, 'done', false);
-        $ids = isset($data['payment_ids']) ? implode(', ', array_map('intval', (array) $data['payment_ids'])) : (int) $data['payment_id'];
+        $ids = isset($data['move_ids']) ? (array) $data['move_ids'] : (isset($data['payment_ids']) ? (array) $data['payment_ids'] : array($data['payment_id']));
         fajr_ff_entry_log($submission, 'success', 'Recorded in Odoo',
-            'Draft payment(s) ' . $ids . ' as credit on the student account(s)'
-            . (!empty($data['invoice_id']) ? ', online fee invoice ' . (int) $data['invoice_id'] : '') . ', for the accountant to review.'
+            'Draft journal entries ' . implode(', ', array_map('intval', $ids))
+            . ' (Stripe to transfers account, then to each chosen branch and the student account), for the accountant to review.'
             . (!empty($data['warnings']) ? ' Check: ' . sanitize_text_field(implode('; ', (array) $data['warnings'])) : ''));
         return;
     }

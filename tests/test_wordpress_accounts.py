@@ -393,17 +393,33 @@ class WordPressAccountTests(unittest.TestCase):
                          [("1", "Sara"), ("2", "Omar")])
         self.assertEqual(meta["amount"]["settings"]["label"], "Amount for Omar")
 
+    def test_branch_dropdowns_get_the_branches(self):
+        meta = self.pay_for(
+            "$GLOBALS['meta']['branch'] = $fajr_ff_render_branch(array('attributes' => array('name' => 'branch_1'),"
+            " 'settings' => array('label' => 'Branch', 'advanced_options' => array())), $form);\n"
+            "$GLOBALS['meta']['other'] = $fajr_ff_render_branch(array('attributes' => array('name' => 'country'),"
+            " 'settings' => array('label' => 'Country')), $form);\n")
+        self.assertEqual(meta["branch"]["settings"]["label"], "Branch for Sara")
+        self.assertEqual([o["value"] for o in meta["branch"]["settings"]["advanced_options"]],
+                         ["NCR", "HAY8", "DOK", "MAD", "ONL"])
+        self.assertEqual(meta["other"]["settings"], {"label": "Country"})
+
     def test_pay_for_submission_maps_slots_to_codes(self):
         meta = self.pay_for(
             "$GLOBALS['meta']['ok'] = $fajr_ff_store_allocations(array('pay_for' => array('2', '1'), 'amount_1' => '100',"
-            " 'amount_2' => '1,250'), 4, array());\n"
+            " 'amount_2' => '1,250', 'branch_1' => 'NCR', 'branch_2' => 'hay8'), 4, array());\n"
+            "$GLOBALS['meta']['no_branch'] = $fajr_ff_validate_pay_for(array(), array('pay_for' => array('2'), 'amount_2' => '5'), $form, array());\n"
+            "$GLOBALS['meta']['bad_branch'] = $fajr_ff_validate_pay_for(array(), array('pay_for' => array('1'), 'amount_1' => '5', 'branch_1' => 'XYZ'), $form, array());\n"
             "$GLOBALS['meta']['missing'] = $fajr_ff_validate_pay_for(array(), array('pay_for' => array('2'), 'amount_2' => ''), $form, array());\n"
             "$GLOBALS['meta']['bad_slot'] = $fajr_ff_validate_pay_for(array(), array('pay_for' => array('3'), 'amount_3' => '9'), $form, array());\n"
             "$GLOBALS['meta']['none'] = $fajr_ff_validate_pay_for(array(), array('pay_for' => array()), $form, array());\n"
-            "$GLOBALS['meta']['good'] = $fajr_ff_validate_pay_for(array(), array('pay_for' => array('1'), 'amount_1' => '5'), $form, array());\n"
+            "$GLOBALS['meta']['good'] = $fajr_ff_validate_pay_for(array(), array('pay_for' => array('1'), 'amount_1' => '5', 'branch_1' => 'DOK'), $form, array());\n"
             "$GLOBALS['meta']['stray'] = $fajr_ff_validate_pay_for(array(), array('pay_for' => array('2'), 'amount_1' => '50', 'amount_2' => '5'), $form, array());\n")
         self.assertEqual(json.loads(meta["ok"]["fajr_allocations"]),
-                         [{"student_code": "B-2", "amount": 1250}, {"student_code": "A-1", "amount": 100}])
+                         [{"student_code": "B-2", "amount": 1250, "branch": "HAY8"},
+                          {"student_code": "A-1", "amount": 100, "branch": "NCR"}])
+        self.assertIn("branch for Omar", meta["no_branch"]["pay_for"]["fajr_pay_for"])
+        self.assertIn("branch for Sara", meta["bad_branch"]["pay_for"]["fajr_pay_for"])
         self.assertEqual(meta["ok"]["student_code"], "B-2")
         self.assertIn("amount for Omar", meta["missing"]["pay_for"]["fajr_pay_for"])
         self.assertIn("choose the student", meta["bad_slot"]["pay_for"]["fajr_pay_for"])

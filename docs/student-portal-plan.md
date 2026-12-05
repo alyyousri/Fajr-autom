@@ -202,6 +202,16 @@ the rest is still shown. Up to 50 records per section.
 5. Refunds in WooCommerce/Stripe: credit note in Odoo or by hand (now: by hand).
 6. WooCommerce checkout type (classic vs block) on the live site.
 
+## Fee payments by branch (2026-12-05, owner's decisions)
+- The payer chooses a **branch for each student** (the code is not reliable: students change branch).
+- Odoo entries follow the accountant's manual process, all drafts: Stripe → `10502 وسيط للتحويلات` (Nasr City);
+  `10502` → branch account in Nasr City (`10602` Maadi, `10603` Dokki, `10604` Online, `10607` Hay El Thamen;
+  Nasr City students → their account directly); in the branch company `10601 مدينة نصر` → the student's account.
+- The 2.5 % online fee is not recorded (Stripe deducts it). No earlier form payments needed migrating.
+- Tried on stage_db (FF-TEST-BRANCH-1, USD, Hay El Thamen + Nasr City students): 4 draft entries, balanced, repeat = no-op.
+- Assumed branch companies: Dokki 2, Maadi 3, Online 8 (Fajr Online), Hay El Thamen 9; general journals 42, 46, 36, 96
+  (Nasr City: 3 عام). To confirm with the accountant.
+
 ## WordPress plugin (2026-12-04, owner: "convert the snippets to a plugin")
 - The three snippets are packaged as one plugin, **Fajr Student Portal** (`wordpress/fajr-portal/`), built by
   `tools/build_plugin.py` (snippets copied in unchanged) and published as a GitHub release by

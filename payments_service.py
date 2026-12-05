@@ -164,8 +164,9 @@ def _common_fields(data):
 
 def _parse_credit(data, source, order_id):
     """
-    دفعة مصروفات = رصيد على حساب الطالب (من غير فاتورة)، لطالب واحد أو أكتر في نفس الدفعة:
-      allocations: [{student_code, amount, note}]   fee: رسوم الدفع الأونلاين (إيراد للمركز، مش رصيد للطالب)
+    دفعة مصروفات لطالب واحد أو أكتر في نفس الدفعة (قيود زي المحاسب، شوف record_credit):
+      allocations: [{student_code, amount, note, branch}]   branch: NCR / MAD / DOK / ONL / HAY8 (بيختاره الدافع)
+      fee: رسوم الدفع الأونلاين (Stripe بيخصمها، مابتتسجلش)
     """
     currency, paid_at, total = _common_fields(data)
     raw = data.get("allocations")
@@ -182,7 +183,11 @@ def _parse_credit(data, source, order_id):
         if amount <= 0 or code.upper() in seen:
             raise PaymentInputError("bad_allocations")
         seen.add(code.upper())
-        allocations.append({"student_code": code, "amount": amount, "note": _text(item.get("note"), 120)})
+        branch = _text(item.get("branch"), 10).upper()
+        if branch and branch not in BRANCHES:
+            raise PaymentInputError("bad_branch")
+        allocations.append({"student_code": code, "amount": amount, "note": _text(item.get("note"), 120),
+                            "branch": branch})
     fee = _amount(data.get("fee", 0))
     return {
         "source": source,
@@ -429,33 +434,126 @@ def _create_payment(models, uid, payment, partner_id, invoice_id, company_id, cu
                  {"context": {"allowed_company_ids": [company_id]}})
 
 
+# ===== مدفوعات المصروفات: نفس قيود المحاسب (2026-12-05) =====
+# 1) دفتر Stripe (مدينة نصر): من Stripe إلى وسيط للتحويلات.
+# 2) مدينة نصر: من وسيط للتحويلات إلى حساب الفرع اللي اختاره الدافع (لطالب مدينة نصر: إلى حساب الطالب مباشرة).
+# 3) دفتر الفرع (شركة الفرع): من حساب "مدينة نصر" إلى حساب الطالب في الفرع.
+# الفرع بيختاره الدافع لكل طالب (الطالب ممكن يغير فرعه، فكود الطالب مش مرجع). رسوم الدفع الأونلاين مابتتسجلش:
+# Stripe بيخصمها ومابتوصلش البنك. كل القيود مسودات والمحاسب بيراجع ويرحّل.
+TRANSIT_ACCOUNT = os.getenv("PAYMENT_TRANSIT_ACCOUNT", "10502").strip() or "10502"        # وسيط للتحويلات
+HOME_ACCOUNT_IN_BRANCH = os.getenv("PAYMENT_HOME_ACCOUNT", "10601").strip() or "10601"   # "مدينة نصر" في دفاتر الفروع
+# الفرع: (الاسم، شركة الفرع في Odoo، حساب الفرع في مدينة نصر، دفتر القيود العامة في شركة الفرع)
+BRANCHES = {
+    "NCR": ("مدينة نصر", 1, None, _int_env("PAYMENT_JOURNAL_NCR", "3")),
+    "MAD": ("المعادي", _int_env("PAYMENT_COMPANY_MAD", "3"), "10602", _int_env("PAYMENT_JOURNAL_MAD", "46")),
+    "DOK": ("الدقي", _int_env("PAYMENT_COMPANY_DOK", "2"), "10603", _int_env("PAYMENT_JOURNAL_DOK", "42")),
+    "ONL": ("أونلاين", _int_env("PAYMENT_COMPANY_ONL", "8"), "10604", _int_env("PAYMENT_JOURNAL_ONL", "36")),
+    "HAY8": ("الحي الثامن", _int_env("PAYMENT_COMPANY_HAY8", "9"), "10607", _int_env("PAYMENT_JOURNAL_HAY8", "96")),
+}
+
+
+def _account_id(models, uid, code, company_id):
+    found = _call(models, uid, "account.account", "search_read",
+                  [[["code", "=", code], ["company_id", "=", company_id]]], {"fields": ["id"], "limit": 1})
+    if not found:
+        raise PaymentRecordError(f"account_{code}_missing_in_company_{company_id}")
+    return found[0]["id"]
+
+
+def _receivable_id(models, uid, partner_id, company_id):
+    """حساب الطالب (العملاء) جوه شركة معينة"""
+    ctx = {"force_company": company_id, "allowed_company_ids": [company_id]}
+    rows = _call(models, uid, "res.partner", "read", [[partner_id]],
+                 {"fields": ["property_account_receivable_id", "company_id"], "context": ctx})
+    if not rows:
+        raise PaymentRecordError("student_has_no_partner")
+    owner = _one_id(rows[0].get("company_id"))
+    if owner not in (None, company_id):
+        raise PaymentRecordError(f"student_partner_in_company_{owner}")
+    account = _one_id(rows[0].get("property_account_receivable_id"))
+    if not account:
+        raise PaymentRecordError(f"no_receivable_in_company_{company_id}")
+    return account
+
+
+class _Money:
+    """المبلغ بعملة الدفع + المقابل بعملة الشركة (Odoo مابيحسبش التحويل لوحده في القيود اليدوية من الـ API)"""
+
+    def __init__(self, models, uid, currency, paid_at):
+        self.models, self.uid, self.paid_at = models, uid, paid_at
+        rows = _call(models, uid, "res.currency", "search_read", [[["name", "=", currency]]], {"fields": ["id"], "limit": 1})
+        if not rows:
+            raise PaymentRecordError("currency_not_in_odoo")
+        self.currency_id = rows[0]["id"]
+        self._rates, self._companies = {}, {}
+
+    def company_currency(self, company_id):
+        if company_id not in self._companies:
+            rows = _call(self.models, self.uid, "res.company", "read", [[company_id]], {"fields": ["currency_id"]})
+            self._companies[company_id] = _one_id(rows[0].get("currency_id")) if rows else None
+        return self._companies[company_id]
+
+    def _rate(self, currency_id, company_id):
+        if currency_id not in self._rates:
+            self._rates[currency_id] = {}
+        cache = self._rates[currency_id]
+        if company_id not in cache:
+            rates = _call(self.models, self.uid, "res.currency.rate", "search_read",
+                          [[["currency_id", "=", currency_id], ["company_id", "in", [company_id, False]],
+                            ["name", "<=", self.paid_at]]], {"fields": ["rate"], "order": "name desc", "limit": 1})
+            cache[company_id] = rates[0]["rate"] if rates and rates[0].get("rate") else None
+        return cache[company_id]
+
+    def line(self, company_id, amount, debit):
+        """قيم سطر القيد: debit/credit بعملة الشركة، و amount_currency لو العملة مختلفة"""
+        company_currency = self.company_currency(company_id)
+        vals = {"debit": 0.0, "credit": 0.0}
+        if company_currency == self.currency_id:
+            local = round(amount, 2)
+        else:
+            foreign = self._rate(self.currency_id, company_id)
+            if not foreign:
+                raise PaymentRecordError("no_currency_rate")
+            local = round(amount * (self._rate(company_currency, company_id) or 1.0) / foreign, 2)
+            vals.update({"currency_id": self.currency_id, "amount_currency": amount if debit else -amount})
+        vals["debit" if debit else "credit"] = local
+        return vals
+
+
+def _entry(models, uid, journal_id, company_id, date, ref, lines):
+    """قيد يومية مسودة. لو نفس المرجع موجود في نفس الدفتر (ومش ملغي) بنرجعه من غير ما نكرره"""
+    found = _call(models, uid, "account.move", "search_read",
+                  [[["ref", "=", ref], ["journal_id", "=", journal_id], ["state", "!=", "cancel"]]],
+                  {"fields": ["id"], "limit": 1})
+    if found:
+        return found[0]["id"], False
+    vals = {"type": "entry", "journal_id": journal_id, "date": date, "ref": ref,
+            "line_ids": [(0, 0, line) for line in lines]}
+    return _call(models, uid, "account.move", "create", [vals],
+                 {"context": {"allowed_company_ids": [company_id], "default_type": "entry"}}), True
+
+
 def record_credit(payment):
     """
-    دفعة مصروفات من ووردبريس = **رصيد** على حساب كل طالب (دفعة مسودة لكل طالب في دفتر Stripe، من غير فاتورة).
-    لما الموظف يرحّل فاتورة الطالب بعدين، Odoo بيعرض الرصيد جنبها (Outstanding credits) ويتسدد بضغطة.
-    رسوم الدفع الأونلاين إيراد للمركز: فاتورة صغيرة بيها على أول طالب، ودفعته بتغطيها والباقي يفضل رصيد.
-    إعادة نفس الدفعة مابتكررش حاجة (رقم الإدخال في invoice_origin والـ communication).
+    دفعة مصروفات من ووردبريس (طالب أو أكتر، ولكل طالب فرع اختاره الدافع) = قيود مسودة زي ما المحاسب بيعملها بإيده:
+      1) دفتر Stripe: مدين Stripe / دائن وسيط للتحويلات (سطر لكل طالب عليه اسمه وكوده والفرع).
+      2) مدينة نصر: مدين وسيط للتحويلات / دائن حساب الفرع (طالب مدينة نصر: دائن حساب الطالب مباشرة).
+      3) دفتر الفرع: مدين "مدينة نصر" / دائن حساب الطالب في الفرع.
+    طالب من غير فرع (إصدار قديم من الفورم): القيد الأول بس، والمحاسب يكمّل زي الأول.
+    كل الطلاب والحسابات بتتأكد قبل ما يتكتب أي قيد، وإعادة نفس الدفعة مابتكررش حاجة (المرجع فيه رقم الإدخال).
     """
     uid, models = odoo._get_connection()
     warnings = []
-
-    fee_journal_id = SALE_JOURNALS["registration"]
-    journals = {j["id"]: j for j in _call(models, uid, "account.journal", "read",
-                                           [[fee_journal_id, STRIPE_JOURNAL_ID]],
-                                           {"fields": ["type", "company_id"]})}
-    fee_journal, bank_journal = journals.get(fee_journal_id), journals.get(STRIPE_JOURNAL_ID)
-    if not fee_journal or fee_journal.get("type") != "sale" or not bank_journal or bank_journal.get("type") != "bank":
+    bank = _call(models, uid, "account.journal", "read", [[STRIPE_JOURNAL_ID]],
+                 {"fields": ["type", "company_id", "default_debit_account_id"]})
+    if not bank or bank[0].get("type") != "bank" or not _one_id(bank[0].get("default_debit_account_id")):
         raise PaymentRecordError("journal_misconfigured")
-    company_id = _one_id(bank_journal.get("company_id"))
-    if _one_id(fee_journal.get("company_id")) != company_id:
-        raise PaymentRecordError("journals_in_different_companies")
-    currencies = _call(models, uid, "res.currency", "search_read",
-                       [[["name", "=", payment["currency"]]]], {"fields": ["id"], "limit": 1})
-    if not currencies:
-        raise PaymentRecordError("currency_not_in_odoo")
-    currency_id = currencies[0]["id"]
+    home = _one_id(bank[0].get("company_id"))
+    stripe_account = _one_id(bank[0].get("default_debit_account_id"))
+    money = _Money(models, uid, payment["currency"], payment["paid_at"])
+    transit = _account_id(models, uid, TRANSIT_ACCOUNT, home)
 
-    # كل الطلاب لازم يتلقوا قبل ما نكتب أي حاجة (مافيش تسجيل نص دفعة)
+    # ---- كل حاجة تتأكد الأول: الطلاب، الحسابات، الدفاتر ----
     resolved = []
     for allocation in payment["allocations"]:
         students = _find_students_by_code(models, uid, allocation["student_code"])
@@ -465,41 +563,66 @@ def record_credit(payment):
         if not partner_id:
             raise PaymentRecordError("student_has_no_partner")
         code = students[0].get(odoo.STUDENT_CODE_FIELD) or allocation["student_code"]
-        resolved.append((allocation, students[0], partner_id, code))
-    if abs(payment["allocations_total"] - payment["total"]) > 0.01:
-        warnings.append(f"amounts_differ:{payment['allocations_total']}!={payment['total']}")
-
-    # رسوم الدفع الأونلاين: فاتورة على أول طالب
-    fee_invoice_id = None
-    if payment["fee"] > 0:
-        first_student, first_partner = resolved[0][1], resolved[0][2]
-        existing = _call(models, uid, "account.move", "search_read",
-                         [[["invoice_origin", "=", payment["origin"]], ["type", "=", "out_invoice"],
-                           ["state", "!=", "cancel"]]], {"fields": ["id"], "limit": 1})
-        if existing:
-            fee_invoice_id = existing[0]["id"]
+        branch = allocation.get("branch") or ""
+        plan = None
+        if branch:
+            label, company_id, branch_account, journal_id = BRANCHES[branch]
+            if branch_account is None:  # مدينة نصر نفسها
+                plan = {"label": label, "step2": (journal_id, _receivable_id(models, uid, partner_id, home))}
+            else:
+                plan = {"label": label,
+                        "step2": (BRANCHES["NCR"][3], _account_id(models, uid, branch_account, home)),
+                        "step3": (journal_id, company_id, _account_id(models, uid, HOME_ACCOUNT_IN_BRANCH, company_id),
+                                  _receivable_id(models, uid, partner_id, company_id))}
+            for jid, cid in [(plan["step2"][0], home)] + ([(journal_id, company_id)] if "step3" in plan else []):
+                journal = _call(models, uid, "account.journal", "read", [[jid]], {"fields": ["company_id"]})
+                if not journal or _one_id(journal[0].get("company_id")) != cid:
+                    raise PaymentRecordError(f"journal_{jid}_not_in_company_{cid}")
         else:
-            fee_only = dict(payment, kind="registration", total=payment["fee"], lines_total=payment["fee"],
-                            lines=[{"code": "", "name": "Online payment fee", "quantity": 1, "unit_price": payment["fee"]}])
-            fee_invoice_id = _create_invoice(models, uid, fee_only, first_student, first_partner, fee_journal_id,
-                                             company_id, currency_id, warnings)
+            warnings.append(f"no_branch:{code}")
+        resolved.append((allocation, partner_id, code, plan))
 
-    payment_ids, created = [], 0
-    for index, (allocation, student, partner_id, code) in enumerate(resolved):
-        communication = f"{payment['origin']} Stripe {payment['gateway_ref']} {code}".replace("  ", " ").strip()
-        if allocation["note"]:
-            communication += f" - {allocation['note']}"
-        found = _call(models, uid, "account.payment", "search_read",
-                      [[["communication", "=", communication], ["state", "!=", "cancelled"]]], {"fields": ["id"], "limit": 1})
-        if found:
-            payment_ids.append(found[0]["id"])
+    paid = round(sum(a["amount"] for a in payment["allocations"]), 2)
+    if abs(round(paid + payment["fee"], 2) - payment["total"]) > 0.01:
+        warnings.append(f"amounts_differ:{round(paid + payment['fee'], 2)}!={payment['total']}")
+
+    def describe(code, plan, allocation):
+        text = f"{code} - {plan['label']}" if plan else f"{code} - الفرع غير محدد"
+        return f"{text} - {allocation['note']}" if allocation["note"] else text
+
+    # ---- 1) Stripe -> وسيط للتحويلات (قيد واحد للدفعة كلها) ----
+    ref = f"{payment['origin']} Stripe {payment['gateway_ref']}".strip()
+    credit_lines = []
+    for allocation, partner_id, code, plan in resolved:
+        credit_lines.append(dict(money.line(home, allocation["amount"], False), account_id=transit,
+                                 partner_id=partner_id, name=describe(code, plan, allocation)))
+    debit = dict(money.line(home, paid, True), account_id=stripe_account, name=f"{payment['origin']} Stripe")
+    debit["debit"] = round(sum(l["credit"] for l in credit_lines), 2)  # التقريب مايكسرش توازن القيد
+    move_ids, created = [], 0
+    move_id, new = _entry(models, uid, STRIPE_JOURNAL_ID, home, payment["paid_at"], ref, [debit] + credit_lines)
+    move_ids.append(move_id)
+    created += new
+
+    # ---- 2 و 3) لكل طالب: للفرع ثم لحساب الطالب في الفرع ----
+    for allocation, partner_id, code, plan in resolved:
+        if not plan:
             continue
-        with_fee = index == 0 and fee_invoice_id
-        analytic_id = _branch_analytic(models, uid, student, company_id, warnings)
-        payment_ids.append(_create_payment(
-            models, uid, payment, partner_id, fee_invoice_id if with_fee else None, company_id, currency_id,
-            amount=round(allocation["amount"] + (payment["fee"] if with_fee else 0), 2),
-            communication=communication, analytic_id=analytic_id or None))
-        created += 1
-    return {"invoice_id": fee_invoice_id, "payment_id": payment_ids[0], "payment_ids": payment_ids,
+        amount, name = allocation["amount"], describe(code, plan, allocation)
+        step_ref = f"{payment['origin']} {code} {plan['label']}"
+        journal_id, target = plan["step2"]
+        move_id, new = _entry(models, uid, journal_id, home, payment["paid_at"], step_ref, [
+            dict(money.line(home, amount, True), account_id=transit, partner_id=partner_id, name=name),
+            dict(money.line(home, amount, False), account_id=target, partner_id=partner_id, name=name),
+        ])
+        move_ids.append(move_id)
+        created += new
+        if "step3" in plan:
+            journal_id, company_id, home_account, receivable = plan["step3"]
+            move_id, new = _entry(models, uid, journal_id, company_id, payment["paid_at"], step_ref, [
+                dict(money.line(company_id, amount, True), account_id=home_account, partner_id=partner_id, name=name),
+                dict(money.line(company_id, amount, False), account_id=receivable, partner_id=partner_id, name=name),
+            ])
+            move_ids.append(move_id)
+            created += new
+    return {"invoice_id": None, "payment_id": move_ids[0], "payment_ids": move_ids, "move_ids": move_ids,
             "already_recorded": created == 0, "warnings": sorted(set(warnings))}

@@ -80,7 +80,7 @@ class FluentFormsPaymentTests(unittest.TestCase):
         self.assertEqual(payload["gateway_ref"], "pi_3Qxyz")
         self.assertEqual(payload["fee"], 3.75)
         self.assertEqual(payload["allocations"], [
-            {"student_code": "MA-2026-[BRO4] ONL-037519", "amount": 150, "note": "Arabic Level 3"}])
+            {"student_code": "MA-2026-[BRO4] ONL-037519", "amount": 150, "note": "Arabic Level 3", "branch": ""}])
         self.assertEqual(out["options"]["fajr_ff_odoo_812"], "done")
         self.assertEqual(out["logs"][0][1:], ["success", "Recorded in Odoo"])
 
@@ -116,18 +116,24 @@ class FluentFormsPaymentTests(unittest.TestCase):
     def test_without_separate_amounts_the_total_is_the_credit(self):
         out = self.run_php("$GLOBALS['wpdb']->sub->response = json_encode(array('student_code' => 'C-1'));"
                            "fajr_ff_send_payment(812);")
-        self.assertEqual(out["posts"][0]["allocations"], [{"student_code": "C-1", "amount": 153.75, "note": ""}])
+        self.assertEqual(out["posts"][0]["allocations"], [{"student_code": "C-1", "amount": 153.75, "note": "", "branch": ""}])
+
+    def test_single_student_form_sends_its_branch(self):
+        out = self.run_php("$GLOBALS['wpdb']->sub->response = json_encode(array('student_code' => 'C-1', 'branch_1' => 'hay8'));"
+                           "fajr_ff_send_payment(812);")
+        self.assertEqual(out["posts"][0]["allocations"][0]["branch"], "HAY8")
 
     def test_several_students_from_the_stored_allocations(self):
         out = self.run_php(
             "$GLOBALS['wpdb']->sub->payment_total = 30750;"
             "$GLOBALS['wpdb']->sub->response = json_encode(array('student_code' => 'A-1', 'input_text' => 'Level 3',"
             " 'pay_for' => array('1', '2'), 'amount_1' => '150', 'amount_2' => '150', 'custom-payment-amount_1' => '7.5',"
-            " 'fajr_allocations' => json_encode(array(array('student_code' => 'A-1', 'amount' => 150),"
-            "                                         array('student_code' => 'B-2', 'amount' => 150)))));"
+            " 'fajr_allocations' => json_encode(array(array('student_code' => 'A-1', 'amount' => 150, 'branch' => 'NCR'),"
+            "                                         array('student_code' => 'B-2', 'amount' => 150, 'branch' => 'DOK')))));"
             "fajr_ff_send_payment(812);")
         payload = out["posts"][0]
-        self.assertEqual([(a["student_code"], a["amount"]) for a in payload["allocations"]], [("A-1", 150), ("B-2", 150)])
+        self.assertEqual([(a["student_code"], a["amount"], a["branch"]) for a in payload["allocations"]],
+                         [("A-1", 150, "NCR"), ("B-2", 150, "DOK")])
         self.assertEqual((payload["fee"], payload["total"]), (7.5, 307.5))
         self.assertEqual(PS.parse_payment(payload)["allocations_total"], 307.5)
 
