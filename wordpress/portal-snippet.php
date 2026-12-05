@@ -288,95 +288,120 @@ function fajr_portal_money($amount, $currency) {
 
 /** الألوان والتنسيق - كلها جوه .fjp عشان ماتأثرش على باقي الموقع. غيّر --fjp-accent للون الموقع */
 function fajr_portal_css() {
+    // ألوان الصفحة الرئيسية فقط: الكحلي والأحمر والفاتح (#EBECF2 / #FCFCFC) والأبيض، والدرجات الخفيفة مشتقة منهم
     return '<style>
-.fjp{--fjp-accent:#252A51;--fjp-accent-soft:#EBECF2;--fjp-red:#BA343A;--fjp-text:#252A51;--fjp-muted:#6b6f86;
---fjp-line:#e7e7f0;--fjp-card:#fff;--fjp-bg:#FCFCFC;--fjp-ok:#15803d;--fjp-ok-bg:#dcfce7;--fjp-bad:#b91c1c;--fjp-bad-bg:#fee2e2;
---fjp-warn:#a16207;--fjp-warn-bg:#fef3c7;--fjp-info:#1d4ed8;--fjp-info-bg:#dbeafe;
-color:var(--fjp-text);background:var(--fjp-bg);border-radius:20px;padding:20px;max-width:1100px;margin:0 auto;
+.fjp{--fjp-navy:#252A51;--fjp-red:#BA343A;--fjp-light:#EBECF2;--fjp-bg:#FCFCFC;--fjp-card:#fff;
+--fjp-muted:rgba(37,42,81,.68);--fjp-line:rgba(37,42,81,.12);--fjp-shadow:0 6px 24px rgba(37,42,81,.07);
+color:var(--fjp-navy);background:var(--fjp-bg);border-radius:24px;padding:22px;max-width:1100px;margin:0 auto;
 font-family:Tajawal,sans-serif;font-size:15px;line-height:1.55;box-sizing:border-box}
 .fjp *{box-sizing:border-box}
-.fjp-hero{display:flex;align-items:center;gap:18px;flex-wrap:wrap;background:var(--fjp-accent);
-color:#fff;border-radius:20px;padding:24px 26px;margin-bottom:16px;border-bottom:4px solid var(--fjp-red)}
-.fjp-avatar{width:76px;height:76px;border-radius:50%;background:#e7e7f0;border:3px solid #fff;overflow:hidden;flex:none}
+.fjp a{color:inherit}
+/* الترحيب */
+.fjp-hero{display:flex;align-items:center;gap:18px;flex-wrap:wrap;background:var(--fjp-navy);color:#fff;border-radius:20px;
+padding:24px 26px;margin-bottom:18px;border-bottom:4px solid var(--fjp-red);box-shadow:var(--fjp-shadow)}
+.fjp-avatar{width:76px;height:76px;border-radius:50%;background:var(--fjp-light);border:3px solid #fff;overflow:hidden;flex:none}
 .fjp-avatar img,.fjp-avatar svg{width:100%;height:100%;object-fit:cover;display:block}
-.fjp-hero small{display:block;opacity:.85;font-size:13px}
-.fjp-pay{margin-inline-start:auto;display:inline-flex;align-items:center;gap:8px;background:var(--fjp-red);color:#fff;
-border-radius:999px;padding:10px 22px;font-weight:700;font-size:15px;text-decoration:none;white-space:nowrap;
-box-shadow:0 2px 8px rgba(0,0,0,.15)}
-.fjp-pay:hover,.fjp-pay:focus{background:#9c2131;color:#fff}
-.fjp-tile-link{display:inline-block;margin-top:8px;color:var(--fjp-red);font-weight:700;font-size:14px;text-decoration:none}
-.fjp-tile-link:hover{color:#9c2131;text-decoration:underline}
-.fjp-tile .fjp-tile-link span{display:inline;color:inherit;font-size:inherit}
+.fjp-hero small{display:block;opacity:.8;font-size:13px}
 .fjp-hero h2{margin:2px 0 8px;font-size:24px;line-height:1.25;color:#fff;font-weight:700}
-.fjp-chip{display:inline-block;background:rgba(255,255,255,.16);border-radius:999px;padding:3px 12px;font-size:13px;
+.fjp-chip{display:inline-block;background:rgba(255,255,255,.14);border-radius:999px;padding:3px 12px;font-size:13px;
 margin-block:2px;margin-inline-end:6px}
 .fjp-chip b{font-weight:600;unicode-bidi:isolate;direction:ltr}
-.fjp-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-bottom:16px}
-.fjp-tile{background:var(--fjp-card);border:1px solid var(--fjp-line);border-radius:20px;padding:16px 18px;
-border-top:4px solid var(--fjp-accent)}
+.fjp-pay{margin-inline-start:auto;display:inline-flex;align-items:center;gap:8px;background:var(--fjp-red);color:#fff!important;
+border:1px solid var(--fjp-red);border-radius:999px;padding:10px 22px;font-weight:700;font-size:15px;text-decoration:none;white-space:nowrap}
+.fjp-pay svg{width:18px;height:18px;flex:none}
+.fjp-pay:hover,.fjp-pay:focus{background:#fff;color:var(--fjp-red)!important}
+/* المربعات */
+.fjp-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px;margin-bottom:18px}
+.fjp-tile{background:var(--fjp-card);border:1px solid var(--fjp-line);border-radius:18px;padding:16px 18px;box-shadow:var(--fjp-shadow);
+border-top:4px solid var(--fjp-navy)}
 .fjp-tile span{display:block;color:var(--fjp-muted);font-size:13px}
-.fjp-tile strong{display:block;font-size:24px;margin-top:4px;line-height:1.2;font-weight:700}
+.fjp-tile strong{display:block;font-size:24px;margin-top:4px;line-height:1.2;font-weight:700;color:var(--fjp-navy)}
 .fjp-tile em{display:block;font-style:normal;font-size:13px;color:var(--fjp-muted);margin-top:2px}
 .fjp-tile.is-bad{border-top-color:var(--fjp-red)} .fjp-tile.is-bad strong{color:var(--fjp-red)}
-.fjp-tile.is-ok{border-top-color:var(--fjp-ok)} .fjp-tile.is-ok strong{color:var(--fjp-ok)}
-.fjp-card{background:var(--fjp-card);border:1px solid var(--fjp-line);border-radius:20px;padding:20px 22px;margin-bottom:16px}
-.fjp-card h3{display:flex;align-items:center;gap:10px;margin:0 0 14px;font-size:19px;font-weight:700;color:var(--fjp-accent)}
+.fjp-tile-link{display:inline-block;margin-top:8px;color:var(--fjp-red)!important;font-weight:700;font-size:14px;text-decoration:none}
+.fjp-tile-link:hover{text-decoration:underline}
+.fjp-tile .fjp-tile-link span{display:inline;color:inherit;font-size:inherit}
+/* كل قسم صندوق مستقل، ومحتواه بيتمرر جواه */
+.fjp-sections{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,480px),1fr));grid-auto-flow:dense;gap:18px;align-items:stretch}
+.fjp-card{background:var(--fjp-card);border:1px solid var(--fjp-line);border-radius:20px;padding:18px 20px 14px;margin-bottom:18px;
+box-shadow:var(--fjp-shadow);min-width:0}
+.fjp-sections .fjp-card{margin-bottom:0}
+.fjp-card.is-wide{grid-column:1/-1}
+.fjp-card h3{display:flex;align-items:center;gap:10px;margin:0 0 12px;font-size:18px;font-weight:700;color:var(--fjp-navy)}
 .fjp-card h3::before{content:"";width:4px;height:20px;border-radius:4px;background:var(--fjp-red);flex:none}
-.fjp-count{background:var(--fjp-accent-soft);color:var(--fjp-accent);border-radius:999px;padding:1px 10px;font-size:12px;font-weight:700}
+.fjp-count{background:var(--fjp-light);color:var(--fjp-navy);border-radius:999px;padding:1px 10px;font-size:12px;font-weight:700}
+.fjp-scroll{max-height:360px;overflow:auto;overscroll-behavior:contain;margin-inline:-6px;padding-inline:6px;
+scrollbar-width:thin;scrollbar-color:var(--fjp-navy) var(--fjp-light)}
+.fjp-scroll::-webkit-scrollbar{width:8px;height:8px}
+.fjp-scroll::-webkit-scrollbar-track{background:var(--fjp-light);border-radius:8px}
+.fjp-scroll::-webkit-scrollbar-thumb{background:var(--fjp-navy);border-radius:8px}
 .fjp-empty{color:var(--fjp-muted);margin:0}
-.fjp-table{width:100%;border-collapse:collapse;font-size:14px;margin:0}
-.fjp-table th{text-align:start;color:var(--fjp-muted);font-weight:700;font-size:12px;text-transform:uppercase;letter-spacing:.03em;
-padding:9px 12px;border-bottom:0;background:var(--fjp-accent-soft)}
-.fjp-table th:first-child{border-start-start-radius:8px;border-end-start-radius:8px}
-.fjp-table th:last-child{border-start-end-radius:8px;border-end-end-radius:8px}
-.fjp-table td{padding:11px 12px;border-bottom:1px solid var(--fjp-line);vertical-align:top;background:none}
+/* الجداول */
+.fjp-table{width:100%;border-collapse:separate;border-spacing:0;font-size:14px;margin:0}
+.fjp-table th{text-align:start;color:var(--fjp-navy);font-weight:700;font-size:12px;letter-spacing:.02em;padding:9px 12px;border:0;
+background:var(--fjp-light);position:sticky;top:0;z-index:1}
+.fjp-table th:first-child{border-start-start-radius:10px;border-end-start-radius:10px}
+.fjp-table th:last-child{border-start-end-radius:10px;border-end-end-radius:10px}
+.fjp-table td{padding:11px 12px;border-bottom:1px solid var(--fjp-line);vertical-align:top;background:none;color:var(--fjp-navy)}
 .fjp-table tr:last-child td{border-bottom:0}
 .fjp-num{font-variant-numeric:tabular-nums;white-space:nowrap}
 .fjp-table td,.fjp-class strong,.fjp-class dd,.fjp-tile em,.fjp-courses span{unicode-bidi:plaintext}
 .fjp[dir=ltr] .fjp-table td,.fjp[dir=ltr] .fjp-class strong,.fjp[dir=ltr] .fjp-class dd,.fjp[dir=ltr] .fjp-tile em{text-align:left}
 .fjp[dir=rtl] .fjp-table td,.fjp[dir=rtl] .fjp-class strong,.fjp[dir=rtl] .fjp-class dd,.fjp[dir=rtl] .fjp-tile em{text-align:right}
-.fjp-badge{display:inline-block;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:600;white-space:nowrap}
-.fjp-ok{background:var(--fjp-ok-bg);color:var(--fjp-ok)} .fjp-bad{background:var(--fjp-bad-bg);color:var(--fjp-bad)}
-.fjp-warn{background:var(--fjp-warn-bg);color:var(--fjp-warn)} .fjp-info{background:var(--fjp-info-bg);color:var(--fjp-info)}
-.fjp-note{display:block;color:var(--fjp-ok);font-size:12px;margin-top:3px}
+/* الحالات: كحلي = تمام، أحمر = محتاج انتباه، إطار = معلومة */
+.fjp-badge{display:inline-block;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:700;white-space:nowrap;border:1px solid transparent}
+.fjp-ok{background:var(--fjp-navy);color:#fff} .fjp-bad{background:var(--fjp-red);color:#fff}
+.fjp-warn{background:#fff;color:var(--fjp-red);border-color:var(--fjp-red)} .fjp-info{background:var(--fjp-light);color:var(--fjp-navy)}
+.fjp-note{display:block;color:var(--fjp-navy);font-size:12px;margin-top:3px;font-weight:600}
+/* كورسات الأون لاين */
 .fjp-courses{list-style:none;margin:0;padding:0;display:grid;gap:12px}
 .fjp-courses li{margin:0}
 .fjp-courses .fjp-row{display:flex;justify-content:space-between;gap:10px;font-size:14px;margin-bottom:6px}
-.fjp-bar{height:8px;border-radius:999px;background:var(--fjp-line);overflow:hidden}
+.fjp-bar{height:8px;border-radius:999px;background:var(--fjp-light);overflow:hidden}
 .fjp-bar i{display:block;height:100%;background:var(--fjp-red);border-radius:999px}
 .fjp-total{margin:12px 0 0;text-align:end;font-size:14px}
-.fjp-classes{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+/* حصصي */
+.fjp-classes{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
 .fjp-class{border:1px solid var(--fjp-line);border-inline-start:5px solid var(--fjp-red);border-radius:14px;padding:14px 16px;background:#fff}
 .fjp-class-top{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:10px}
 .fjp-class-top strong{font-size:17px;line-height:1.3}
-.fjp-time{display:flex;align-items:baseline;gap:6px;font-size:22px;font-weight:700;color:var(--fjp-accent);margin-bottom:8px}
+.fjp-time{display:flex;align-items:baseline;gap:6px;font-size:22px;font-weight:700;color:var(--fjp-navy);margin-bottom:8px}
 .fjp-time small{font-size:12px;font-weight:500;color:var(--fjp-muted)}
 .fjp-class dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:0;font-size:14px}
 .fjp-class dt{color:var(--fjp-muted);margin:0} .fjp-class dd{margin:0;font-weight:500}
-.fjp-notice{background:var(--fjp-warn-bg);color:var(--fjp-warn);border-radius:10px;padding:10px 14px;margin-bottom:16px;font-size:14px}
-.fjp-msg{background:var(--fjp-card);border:1px solid var(--fjp-line);border-radius:20px;padding:30px;text-align:center}
-.fjp-msg a{display:inline-block;margin-top:8px;background:var(--fjp-red);color:#fff;border-radius:8px;padding:8px 22px;
-font-weight:700;text-decoration:none} .fjp-msg a:hover{background:#9c2131;color:#fff}
-.fjp-help{text-align:center;color:var(--fjp-muted);font-size:13px;margin:4px 0 0}
+/* رسائل */
+.fjp-notice{background:var(--fjp-light);color:var(--fjp-navy);border-inline-start:4px solid var(--fjp-red);border-radius:12px;
+padding:10px 14px;margin-bottom:16px;font-size:14px}
+.fjp-msg{background:var(--fjp-card);border:1px solid var(--fjp-line);border-radius:20px;padding:30px;text-align:center;box-shadow:var(--fjp-shadow)}
+.fjp-msg a{display:inline-block;margin-top:8px;background:var(--fjp-red);color:#fff!important;border:1px solid var(--fjp-red);
+border-radius:999px;padding:8px 24px;font-weight:700;text-decoration:none}
+.fjp-msg a:hover{background:#fff;color:var(--fjp-red)!important}
+.fjp-help{text-align:center;color:var(--fjp-muted);font-size:13px;margin:16px 0 0}
+/* كبسولات الطلاب وإضافة طالب */
 .fjp-chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
-.fjp-chip-link{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--fjp-line);background:#fff;color:var(--fjp-accent);
-border-radius:999px;padding:6px 14px;font-weight:700;font-size:14px;text-decoration:none;line-height:1.3}
-.fjp-chip-link:hover{border-color:var(--fjp-accent);color:var(--fjp-accent)}
-.fjp-chip-link.is-active{background:var(--fjp-accent);border-color:var(--fjp-accent);color:#fff}
-.fjp-chip-link.is-add{border-style:dashed;color:var(--fjp-red);font-weight:600}
+.fjp-chip-link{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--fjp-line);background:#fff;color:var(--fjp-navy)!important;
+border-radius:999px;padding:6px 16px;font-weight:700;font-size:14px;text-decoration:none;line-height:1.3}
+.fjp-chip-link:hover{border-color:var(--fjp-navy)}
+.fjp-chip-link.is-active{background:var(--fjp-navy);border-color:var(--fjp-navy);color:#fff!important}
+.fjp-chip-link.is-add{border-style:dashed;border-color:var(--fjp-red);color:var(--fjp-red)!important;font-weight:600}
 .fjp-link form{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;margin:10px 0 0}
 .fjp-link label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--fjp-muted);flex:1 1 220px}
-.fjp-link input[type=text]{border:1px solid var(--fjp-line);border-radius:8px;padding:9px 12px;font-size:15px;color:var(--fjp-text)}
-.fjp-btn{background:var(--fjp-red);color:#fff;border:0;border-radius:8px;padding:10px 20px;font-weight:700;cursor:pointer;font-family:inherit}
-.fjp-btn:hover{background:#9c2131} .fjp-btn.is-ghost{background:transparent;color:var(--fjp-muted);border:1px solid var(--fjp-line)}
-.fjp-flash{border-radius:10px;padding:10px 14px;margin-bottom:14px;font-size:14px}
-.fjp-flash.is-ok{background:var(--fjp-ok-bg);color:var(--fjp-ok)} .fjp-flash.is-bad{background:var(--fjp-bad-bg);color:var(--fjp-bad)}
+.fjp-link input[type=text]{border:1px solid var(--fjp-line);border-radius:10px;padding:9px 12px;font-size:15px;color:var(--fjp-navy);background:#fff}
+.fjp-link input[type=text]:focus{outline:2px solid var(--fjp-navy);outline-offset:1px}
+.fjp-btn{background:var(--fjp-red);color:#fff;border:1px solid var(--fjp-red);border-radius:999px;padding:10px 22px;font-weight:700;
+cursor:pointer;font-family:inherit}
+.fjp-btn:hover{background:#fff;color:var(--fjp-red)} .fjp-btn.is-ghost{background:#fff;color:var(--fjp-navy);border-color:var(--fjp-line)}
+.fjp-btn.is-ghost:hover{border-color:var(--fjp-navy)}
+.fjp-flash{border-radius:12px;padding:10px 14px;margin-bottom:14px;font-size:14px}
+.fjp-flash.is-ok{background:var(--fjp-light);color:var(--fjp-navy);border-inline-start:4px solid var(--fjp-navy)}
+.fjp-flash.is-bad{background:#fff;color:var(--fjp-red);border:1px solid var(--fjp-red)}
 @media (max-width:640px){
 .fjp{padding:12px;border-radius:0}
 .fjp-hero{padding:18px} .fjp-avatar{width:60px;height:60px}
-.fjp-pay{margin-inline-start:0;padding:6px 16px;font-size:13px;font-weight:600;gap:6px;background:rgba(255,255,255,.12);
-border:1px solid rgba(255,255,255,.55);box-shadow:none}
-.fjp-pay:hover,.fjp-pay:focus{background:rgba(255,255,255,.24)}
+.fjp-pay{margin-inline-start:0;padding:6px 16px;font-size:13px;font-weight:600;gap:6px;background:transparent;
+border-color:rgba(255,255,255,.6)}
+.fjp-pay:hover,.fjp-pay:focus{background:rgba(255,255,255,.14);color:#fff!important}
+.fjp-scroll{max-height:320px}
 .fjp-table thead{display:none}
 .fjp-table tr{display:block;border-bottom:1px solid var(--fjp-line);padding:8px 0}
 .fjp-table tr:last-child{border-bottom:0}
@@ -404,7 +429,7 @@ function fajr_portal_card_table($title_key, $empty_key, $header_keys, $rows, $id
     if (empty($rows)) {
         return $out . '<p class="fjp-empty">' . esc_html(fajr_portal_text($empty_key)) . '</p></section>';
     }
-    $out .= '<table class="fjp-table"><thead><tr>';
+    $out .= '<div class="fjp-scroll" tabindex="0"><table class="fjp-table"><thead><tr>';
     foreach ($header_keys as $key) {
         $out .= '<th>' . esc_html(fajr_portal_text($key)) . '</th>';
     }
@@ -417,7 +442,7 @@ function fajr_portal_card_table($title_key, $empty_key, $header_keys, $rows, $id
         }
         $out .= '</tr>';
     }
-    return $out . '</tbody></table></section>';
+    return $out . '</tbody></table></div></section>';
 }
 
 function fajr_portal_wrap($inner) {
@@ -600,7 +625,9 @@ function fajr_portal_dashboard($data) {
     $out .= '</div>';
     $pay_url = fajr_portal_payment_url();
     if ($pay_url !== '') {
-        $out .= '<a class="fjp-pay" href="' . esc_url($pay_url) . '"><span aria-hidden="true">💳</span> '
+        $out .= '<a class="fjp-pay" href="' . esc_url($pay_url) . '"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" '
+            . 'stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="2.5" y="5" width="19" height="14" rx="2.5"/>'
+            . '<path d="M2.5 10h19M6.5 15h4"/></svg> '
             . esc_html(fajr_portal_text('pay_fees')) . '</a>';
     }
     $out .= '</header>';
@@ -651,6 +678,9 @@ function fajr_portal_dashboard($data) {
         $out .= '</div>';
     }
 
+    // ===== الأقسام: كل قسم صندوق مستقل (حصصي بعرض الصفحة، والباقي عمودين على الشاشات الواسعة) =====
+    $out .= '<div class="fjp-sections">';
+
     // ===== جدول الحصص: المجموعات الحالية والقادمة (بدل صفحة Classes) =====
     if ($enrollments !== null) {
         $today = function_exists('current_time') ? current_time('Y-m-d') : gmdate('Y-m-d');
@@ -664,9 +694,9 @@ function fajr_portal_dashboard($data) {
         usort($active, function ($a, $b) {
             return strcmp(fajr_portal_val($a, 'start_date'), fajr_portal_val($b, 'start_date'));
         });
-        $out .= '<section class="fjp-card" id="fjp-classes"><h3>' . esc_html(fajr_portal_text('classes'));
+        $out .= '<section class="fjp-card is-wide" id="fjp-classes"><h3>' . esc_html(fajr_portal_text('classes'));
         if ($active) {
-            $out .= ' <span class="fjp-count">' . count($active) . '</span></h3><div class="fjp-classes">';
+            $out .= ' <span class="fjp-count">' . count($active) . '</span></h3><div class="fjp-scroll" tabindex="0"><div class="fjp-classes">';
             foreach ($active as $e) {
                 $start = fajr_portal_val($e, 'start_date');
                 $badge = ($start !== '' && $start > $today)
@@ -690,7 +720,7 @@ function fajr_portal_dashboard($data) {
                 }
                 $out .= '</dl></article>';
             }
-            $out .= '</div></section>';
+            $out .= '</div></div></section>';
         } else {
             $out .= '</h3><p class="fjp-empty">' . esc_html(fajr_portal_text('no_classes')) . '</p></section>';
         }
@@ -699,7 +729,7 @@ function fajr_portal_dashboard($data) {
     // ===== كورسات الأون لاين (Moodle) =====
     if ($courses !== null && count($courses) > 0) {
         $out .= '<section class="fjp-card" id="fjp-courses"><h3>' . esc_html(fajr_portal_text('courses'))
-            . ' <span class="fjp-count">' . count($courses) . '</span></h3><ul class="fjp-courses">';
+            . ' <span class="fjp-count">' . count($courses) . '</span></h3><div class="fjp-scroll" tabindex="0"><ul class="fjp-courses">';
         foreach ($courses as $course) {
             $progress = (isset($course['progress']) && is_numeric($course['progress'])) ? max(0, min(100, (int) $course['progress'])) : null;
             if (!empty($course['completed'])) {
@@ -713,7 +743,7 @@ function fajr_portal_dashboard($data) {
             $out .= '<li><div class="fjp-row"><span>' . esc_html(fajr_portal_val($course, 'name')) . '</span>' . $right . '</div>'
                 . '<div class="fjp-bar"><i style="width:' . (int) $progress . '%"></i></div></li>';
         }
-        $out .= '</ul></section>';
+        $out .= '</ul></div></section>';
     }
 
     // ===== الدراسة (كل التاريخ) =====
@@ -729,7 +759,8 @@ function fajr_portal_dashboard($data) {
                 esc_html(fajr_portal_val($e, 'classroom')),
             );
         }
-        $out .= fajr_portal_card_table('studies_all', 'no_studies', array('course', 'batch', 'dates', 'timing', 'room'), $rows, 'fjp-studies');
+        $out .= str_replace('<section class="fjp-card"', '<section class="fjp-card is-wide"',
+            fajr_portal_card_table('studies_all', 'no_studies', array('course', 'batch', 'dates', 'timing', 'room'), $rows, 'fjp-studies'));
     }
 
     // ===== النتائج =====
@@ -784,7 +815,7 @@ function fajr_portal_dashboard($data) {
         $out .= fajr_portal_card_table('upcoming', 'no_upcoming', array('item', 'amount', 'due_date'), $rows, 'fjp-upcoming');
     }
 
-    return $out . '<p class="fjp-help">' . esc_html(fajr_portal_text('help')) . '</p>';
+    return $out . '</div><p class="fjp-help">' . esc_html(fajr_portal_text('help')) . '</p>';
 }
 
 /** صورة رمزية رمادية حسب الجنس: صورتك من FAJR_PORTAL_AVATAR_* لو موجودة، وإلا رسمة SVG جاهزة */
@@ -793,7 +824,7 @@ function fajr_portal_avatar($gender) {
     if ($url !== '') {
         return '<img src="' . esc_url($url) . '" alt="">';
     }
-    $bg = '<svg viewBox="0 0 80 80" xmlns="http://www.w3.org/2000/svg"><rect width="80" height="80" fill="#e7e7f0"/>';
+    $bg = '<svg viewBox="0 0 80 80" xmlns="http://www.w3.org/2000/svg"><rect width="80" height="80" fill="#EBECF2"/>';
     if ($gender === 'female') {
         // شعر طويل حوالين الوش
         return $bg . '<path d="M40 14c-12 0-19 9-19 21 0 9 2 17-3 26h44c-5-9-3-17-3-26 0-12-7-21-19-21z" fill="#7d8296"/>'
