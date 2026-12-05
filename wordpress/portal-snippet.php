@@ -1152,6 +1152,13 @@ if (!defined('FAJR_FF_AMOUNT_PREFIX')) {
 if (!defined('FAJR_FF_BRANCH_PREFIX')) {
     define('FAJR_FF_BRANCH_PREFIX', 'branch_');
 }
+// أي حقل في الفورم Container Class بتاعه fajr-hidden مابيظهرش، وقيمته بتتبعت عادي
+// (مثلًا خانة Email اللي إعدادات الدفع بتشترطها، بقيمة افتراضية {user.user_email})
+function fajr_ff_hidden_css() {
+    echo "<style id=\"fajr-hidden-fields\">.fajr-hidden{display:none!important}</style>\n";
+}
+add_action('wp_head', 'fajr_ff_hidden_css');
+
 function fajr_ff_branches() {
     return array('NCR' => 'Nasr City', 'HAY8' => 'Hay El Thamen (8th District)', 'DOK' => 'Dokki',
                  'MAD' => 'Maadi', 'ONL' => 'Online');

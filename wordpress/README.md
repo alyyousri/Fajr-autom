@@ -196,9 +196,9 @@ In Fluent Forms (form 4):
 3. Five *Dropdown* fields named `branch_1` … `branch_5`, each with the same condition as its `amount_N`. Options
    can be anything: the plugin fills them (Nasr City, Hay El Thamen, Dokki, Maadi, Online) and requires a choice.
 4. The online fee field (`custom-payment-amount_1`): calculation = 2.5 % of `amount_1 + … + amount_5`.
-5. Name and email: not needed after login. Keep them as *Hidden* fields with the values `{user.display_name}` and
-   `{user.user_email}` (Stripe receipts and the entries list use them), or delete them after checking nothing in
-   *Payment Settings* points at them.
+5. Name and email: not needed after login. Name: a *Hidden* field with the value `{user.display_name}`. Email: keep a
+   real *Email* field (Payment Settings require one) with *Default Value* `{user.user_email}` and *Container Class*
+   `fajr-hidden`: the plugin hides any field with that class, and its value is still submitted.
 On submission the selected students' codes, amounts and branches are stored in the entry (`fajr_allocations`).
 Branch → company/journal mapping: `BRANCHES` in `payments_service.py` (environment overrides `PAYMENT_COMPANY_*`,
 `PAYMENT_JOURNAL_*`).
