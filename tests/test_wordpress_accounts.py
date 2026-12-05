@@ -193,8 +193,9 @@ class WordPressAccountTests(unittest.TestCase):
         html = out["meta"]["html"]
         self.assertNotIn("<script>", html)
         self.assertIn("&lt;script&gt;", html)
-        self.assertIn("M40 14c-12", html)          # الصورة الرمادية للبنت
-        self.assertNotIn("M40 14c-12", out["meta"]["male"])
+        self.assertIn("M40 10c-10.6", html)        # صورة البنت الظلية
+        self.assertNotIn("M40 10c-10.6", out["meta"]["male"])
+        self.assertIn("M24 29.5c", out["meta"]["male"])
         self.assertIn(">90<", html)  # الدرجة رقم بس لحد ما FAJR_PORTAL_GRADE_MAX يتحدد
         self.assertIn('class="fjp-pay" href="https://fajr.com/payment-form/"', html)
         self.assertNotIn("fjp-tile-link", html)  # مفيش مبلغ مستحق

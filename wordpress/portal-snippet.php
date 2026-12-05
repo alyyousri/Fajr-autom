@@ -818,25 +818,20 @@ function fajr_portal_dashboard($data) {
     return $out . '</div><p class="fjp-help">' . esc_html(fajr_portal_text('help')) . '</p>';
 }
 
-/** صورة رمزية رمادية حسب الجنس: صورتك من FAJR_PORTAL_AVATAR_* لو موجودة، وإلا رسمة SVG جاهزة */
+/** صورة رمزية حسب الجنس: صورتك من FAJR_PORTAL_AVATAR_* لو موجودة، وإلا صورة ظلية كحلي (غير محدد = رسمة الولد) */
 function fajr_portal_avatar($gender) {
     $url = $gender === 'female' ? FAJR_PORTAL_AVATAR_FEMALE : ($gender === 'male' ? FAJR_PORTAL_AVATAR_MALE : '');
     if ($url !== '') {
         return '<img src="' . esc_url($url) . '" alt="">';
     }
-    $bg = '<svg viewBox="0 0 80 80" xmlns="http://www.w3.org/2000/svg"><rect width="80" height="80" fill="#EBECF2"/>';
+    // صورة ظلية بلون واحد (كحلي على فاتح): الولد بشعر قصير، والبنت بشعر لحد الكتف
+    $svg = '<svg viewBox="0 0 80 80" xmlns="http://www.w3.org/2000/svg"><rect width="80" height="80" fill="#EBECF2"/>';
     if ($gender === 'female') {
-        // شعر طويل حوالين الوش
-        return $bg . '<path d="M40 14c-12 0-19 9-19 21 0 9 2 17-3 26h44c-5-9-3-17-3-26 0-12-7-21-19-21z" fill="#7d8296"/>'
-            . '<circle cx="40" cy="33" r="12" fill="#a3a7b7"/>'
-            . '<path d="M14 80c2-15 13-22 26-22s24 7 26 22z" fill="#a3a7b7"/></svg>';
+        return $svg . '<path d="M40 10c-10.6 0-16.5 8.5-16.5 20 0 10.5-.4 19-4.5 27.5 5.6 3 12 3.2 16.5.8h9c4.5 2.4 10.9 2.2 16.5-.8-4.1-8.5-4.5-17-4.5-27.5C56.5 18.5 50.6 10 40 10z" fill="#252A51"/>'
+            . '<path d="M35.5 47h9v10c11.5 2 24.5 7.5 26.5 23H9c2-15.5 15-21 26.5-23z" fill="#252A51"/></svg>';
     }
-    if ($gender === 'male') {
-        return $bg . '<circle cx="40" cy="31" r="13" fill="#a3a7b7"/>'
-            . '<path d="M27 28c0-9 6-15 13-15s13 6 13 15c-3-5-8-7-13-7s-10 2-13 7z" fill="#7d8296"/>'
-            . '<path d="M12 80c2-16 14-24 28-24s26 8 28 24z" fill="#a3a7b7"/></svg>';
-    }
-    return $bg . '<circle cx="40" cy="31" r="13" fill="#a3a7b7"/><path d="M12 80c2-16 14-24 28-24s26 8 28 24z" fill="#a3a7b7"/></svg>';
+    return $svg . '<path d="M24 29.5c-.3-12.5 6.8-19.5 16-19.5s16.3 7 16 19.5c-.1 4.2-.8 7.9-2.2 11.2-2.6 6-7.6 10.3-13.8 10.3s-11.2-4.3-13.8-10.3C24.8 37.4 24.1 33.7 24 29.5z" fill="#252A51"/>'
+        . '<path d="M32.5 45h15v7.5c12.5 1.8 25.5 6.8 27.5 27.5H5c2-20.7 15-25.7 27.5-27.5z" fill="#252A51"/></svg>';
 }
 
 function fajr_portal_grade($value) {
