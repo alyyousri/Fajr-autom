@@ -202,6 +202,11 @@ the rest is still shown. Up to 50 records per section.
 5. Refunds in WooCommerce/Stripe: credit note in Odoo or by hand (now: by hand).
 6. WooCommerce checkout type (classic vs block) on the live site.
 
+## Real companies only (2026-12-05, owner)
+- Some Odoo companies are not real (tax/accounting adjustments). The portal shows invoices and enrolments only from
+  companies 1, 2, 3, 8, 9 (`PORTAL_COMPANY_IDS`). Before the change, 3,522 invoices of جمعية فجر للغة العربية and 30 of
+  برنامج تحفيظ القرآن could appear to students. Grades and upcoming fees have no company in Odoo.
+
 ## Fee payments by branch (2026-12-05, owner's decisions)
 - The payer chooses a **branch for each student** (the code is not reliable: students change branch).
 - Odoo entries follow the accountant's manual process, all drafts: Stripe → `10502 وسيط للتحويلات` (Nasr City);

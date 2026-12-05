@@ -114,6 +114,12 @@ A logged-in WordPress user sees their own data through the shortcode `[fajr_stud
   from a link emailed to that address). A registration form that lets users choose a password without confirming the
   email would let anyone see another student's data.
 
+#### Companies shown in the portal
+Only invoices and class enrolments of the real companies are shown: `PORTAL_COMPANY_IDS` (default `1,2,3,8,9` =
+Nasr City, Dokki, Maadi, Fajr Online, Hay El Thamen). The other Odoo companies exist for tax and accounting
+adjustments (the association, the Quran programme, شركة الفجر, International/Turkey/Egypt/Centers) and are hidden.
+Empty value = all companies.
+
 ### Payments from WordPress → Odoo (phase 3, built and tried on staging, not live yet)
 
 Students pay on WordPress with Stripe (WooCommerce for books, Fluent Forms for registration). After a successful

@@ -336,7 +336,18 @@ class OdooPortalLookupTests(unittest.TestCase):
         args = self.models.execute_kw.call_args[0]
         self.assertEqual(args[3:5], ("account.move", "search_read"))
         self.assertEqual(args[5][0], [["type", "in", ["out_invoice", "out_refund"]], ["state", "=", "posted"],
+                                      "|", ["company_id", "=", False], ["company_id", "in", [1, 2, 3, 8, 9]],
                                       "|", ["student_id", "=", 7], ["partner_id", "=", 70]])
+
+    def test_only_the_real_companies_show_in_the_portal(self):
+        self.assertEqual(O.PORTAL_COMPANY_IDS, [1, 2, 3, 8, 9])  # مدينة نصر، الدقي، المعادي، أونلاين، الحي الثامن
+        self.models.execute_kw.side_effect = [[], []]
+        O.get_student_enrollments(7)
+        self.assertEqual(self.models.execute_kw.call_args_list[0][0][5][0],
+                         [["student_id", "=", 7], "|", ["company_id", "=", False], ["company_id", "in", [1, 2, 3, 8, 9]]])
+        self.assertEqual(O._company_ids(" 1, x,9 ,"), [1, 9])
+        with mock.patch.object(O, "PORTAL_COMPANY_IDS", []):
+            self.assertEqual(O._portal_companies(), [])
 
     def test_enrollments_join_the_batch(self):
         self.models.execute_kw.side_effect = [
