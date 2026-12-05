@@ -446,6 +446,19 @@ class WordPressAccountTests(unittest.TestCase):
         self.assertEqual(self.direct_link({}), "")
         self.assertEqual(self.direct_link({"ff_landing": "x"}), "")
 
+    def test_payment_form_shows_a_login_box_to_visitors(self):
+        snippet = os.path.join(ROOT, "wordpress", "portal-snippet.php")
+        out = self.run_php(
+            "function wp_login_url($r = '') { return 'https://fajr.com/wp-login.php?redirect_to=' . $r; }\n"
+            "function wp_registration_url() { return 'https://fajr.com/wp-login.php?action=register'; }\n"
+            "function esc_url($s) { return $s; }\n"
+            f"require {snippet!r};\n"
+            "$GLOBALS['meta']['card'] = fajr_ff_login_card();\n")
+        card = out["meta"]["card"]
+        self.assertIn("Log in to pay your fees", card)
+        self.assertIn("wp-login.php?redirect_to=https://fajr.com/payment-form/", card)
+        self.assertIn("action=register", card)
+
     def login_help(self, query):
         snippet = os.path.join(ROOT, "wordpress", "portal-snippet.php")
         out = self.run_php(

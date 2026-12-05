@@ -1181,6 +1181,36 @@ add_filter('login_redirect', function ($redirect_to, $requested, $user) {
     return $redirect_to;
 }, 20, 3);
 
+/**
+ * فورم الدفع اتعرض لحد مش عامل دخول (مثلًا الفورم محطوط في صفحة تانية، أو صفحة متخزنة في الكاش): بدل الفورم
+ * بيظهر صندوق واضح "سجّل دخولك عشان تدفع"، فالطالب مايملاش الفورم ويفتكر إن فيه مشكلة.
+ */
+function fajr_ff_login_card() {
+    $back = fajr_portal_payment_url() !== '' ? fajr_portal_payment_url() : home_url('/');
+    $register = function_exists('wp_registration_url') ? wp_registration_url() : wp_login_url($back) . '&action=register';
+    return '<div class="fajr-pay-login" style="max-width:560px;margin:24px auto;padding:28px 24px;background:#fff;'
+        . 'border:1px solid rgba(37,42,81,.12);border-top:4px solid #BA343A;border-radius:20px;text-align:center;'
+        . 'box-shadow:0 6px 24px rgba(37,42,81,.07);color:#252A51;font-family:Tajawal,sans-serif">'
+        . '<h3 style="margin:0 0 8px;color:#252A51;font-size:22px">Log in to pay your fees</h3>'
+        . '<p style="margin:0 0 18px;color:rgba(37,42,81,.75);font-size:15px;line-height:1.6">Payments are made from your '
+        . 'Student Portal account, so each payment is recorded for the right student. After logging in you will come '
+        . 'back to this page.</p>'
+        . '<a href="' . esc_url(wp_login_url($back)) . '" style="display:inline-block;background:#BA343A;color:#fff;'
+        . 'border-radius:999px;padding:11px 28px;font-weight:700;text-decoration:none;margin:4px">Log in</a>'
+        . '<a href="' . esc_url($register) . '" style="display:inline-block;background:#fff;color:#252A51;'
+        . 'border:1px solid #252A51;border-radius:999px;padding:10px 26px;font-weight:700;text-decoration:none;margin:4px">'
+        . 'Create an account</a>'
+        . '<p style="margin:16px 0 0;color:rgba(37,42,81,.7);font-size:13px">Use the same email you registered with at Fajr. '
+        . 'Parents: your own email, then add your children in the Student Portal.</p></div>';
+}
+add_filter('do_shortcode_tag', function ($output, $tag, $attr = array()) {
+    if ($tag !== 'fluentform' || is_user_logged_in() || !is_array($attr) || !isset($attr['id'])
+        || !fajr_ff_login_required((int) $attr['id'])) {
+        return $output;
+    }
+    return fajr_ff_login_card();
+}, 20, 3);
+
 // تذكر رقم صفحة البوابة لما الشورت كود يتعرض (أسرع من البحث)
 add_filter('do_shortcode_tag', function ($output, $tag) {
     if ($tag === 'fajr_student_portal' && is_page() && (int) get_option('fajr_portal_page_id') !== get_queried_object_id()) {
