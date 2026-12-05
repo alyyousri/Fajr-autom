@@ -405,13 +405,35 @@ def find_students_by_codes(codes):
 PORTAL_LIMIT = 50  # أقصى عدد سجلات لكل قسم في البوابة
 
 
+def _company_ids(raw):
+    ids = []
+    for part in str(raw or "").split(","):
+        part = part.strip()
+        if part.isdigit():
+            ids.append(int(part))
+    return ids
+
+
+# الشركات الحقيقية بس هي اللي بياناتها بتظهر للطالب (قرار صاحب المشروع 2026-12-05): مدينة نصر 1، الدقي 2،
+# المعادي 3، Fajr Online 8، الحي الثامن 9. باقي الشركات (الجمعية، التحفيظ، شركة الفجر، International/Turkey/
+# Egypt/Centers) معمولة لتسويات وضرايب، ففواتيرها ومجموعاتها مابتظهرش. فاضي = كل الشركات.
+PORTAL_COMPANY_IDS = _company_ids(os.getenv("PORTAL_COMPANY_IDS", "1,2,3,8,9"))
+
+
+def _portal_companies(field="company_id"):
+    """شرط Odoo: السجل تبع شركة حقيقية (أو مالوش شركة)"""
+    if not PORTAL_COMPANY_IDS:
+        return []
+    return ["|", [field, "=", False], [field, "in", PORTAL_COMPANY_IDS]]
+
+
 def get_student_enrollments(student_id):
     """الكورسات والمجموعات (op.student.course + op.batch)، الأحدث الأول"""
     uid, models = _get_connection()
     rows = models.execute_kw(
         ODOO_DB, uid, ODOO_PASSWORD,
         "op.student.course", "search_read",
-        [[["student_id", "=", student_id]]],
+        [[["student_id", "=", student_id]] + _portal_companies()],
         {"fields": ["course_id", "batch_id"], "order": "id desc", "limit": PORTAL_LIMIT},
     )
     batch_ids = sorted({r["batch_id"][0] for r in rows if isinstance(r.get("batch_id"), (list, tuple))})
@@ -452,7 +474,7 @@ def get_student_invoices(student_id, partner_id):
     rows = models.execute_kw(
         ODOO_DB, uid, ODOO_PASSWORD,
         "account.move", "search_read",
-        [[["type", "in", ["out_invoice", "out_refund"]], ["state", "=", "posted"]] + owner],
+        [[["type", "in", ["out_invoice", "out_refund"]], ["state", "=", "posted"]] + _portal_companies() + owner],
         {"fields": ["name", "type", "invoice_date", "invoice_date_due", "amount_total", "amount_residual",
                     "invoice_payment_state", "currency_id"],
          "order": "invoice_date desc, id desc", "limit": PORTAL_LIMIT},
