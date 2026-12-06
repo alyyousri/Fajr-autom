@@ -182,9 +182,13 @@ function fajr_portal_token($secret, $email, $user_id, $ttl, $now = null, $code =
 }
 
 /** الأكواد اللي الحساب يقدر يشوفها بجانب إيميله: المحفوظ + المربوطة بكود تأكيد */
+/**
+ * الأكواد اللي بتتبعت للخدمة مع التوكن = الأبناء اللي اتربطوا بكود تأكيد بس.
+ * كود الحساب المحفوظ (fajr_student_code) مابيتبعتش: ده دايمًا طالب إيميله في Odoo هو إيميل الحساب، فبيظهر بالإيميل.
+ * لو كان بيتبعت، الطالب كان بيفضل مربوط بالحساب حتى بعد ما الموظف يصلّح إيميله في Odoo (حصلت 2026-12-06).
+ */
 function fajr_portal_linked_for_token($user_id) {
-    $saved = fajr_student_code_of($user_id);
-    return array_merge($saved !== '' ? array($saved) : array(), fajr_linked_codes_of($user_id));
+    return fajr_linked_codes_of($user_id);
 }
 
 function fajr_portal_service_url($path) {
@@ -1056,6 +1060,70 @@ add_action('init', function () {
         exit;
     }
 }, 0);
+
+// =====================================================================
+// صفحة المستخدم في لوحة التحكم (Users > Edit): الطلاب المربوطين بالحساب، وإزالة أي ربط غلط
+// =====================================================================
+function fajr_portal_admin_links($user) {
+    if (!current_user_can('edit_users') || !($user instanceof WP_User)) {
+        return;
+    }
+    $linked = fajr_linked_codes_of($user->ID);
+    $saved = fajr_student_code_of($user->ID);
+    $students = get_user_meta($user->ID, 'fajr_students', true);
+    echo '<h2>Fajr Student Portal</h2><table class="form-table" role="presentation">';
+    echo '<tr><th>Students shown last time</th><td>';
+    if (is_array($students) && $students) {
+        foreach ($students as $st) {
+            echo esc_html((isset($st['name']) ? $st['name'] . ' - ' : '') . (isset($st['code']) ? $st['code'] : '')) . '<br>';
+        }
+    } else {
+        echo '-';
+    }
+    echo '<p class="description">Students whose email in Odoo is this account\'s email always show. To remove one of '
+        . 'them, correct the student\'s email in Odoo.</p></td></tr>';
+    echo '<tr><th>Added with a confirmation code</th><td>';
+    if ($linked) {
+        foreach ($linked as $code) {
+            echo '<label><input type="checkbox" name="fajr_unlink[]" value="' . esc_attr($code) . '"> Remove '
+                . esc_html($code) . '</label><br>';
+        }
+    } else {
+        echo '-';
+    }
+    echo '</td></tr><tr><th>Saved student code</th><td>' . esc_html($saved !== '' ? $saved : '-')
+        . ' <label style="margin-inline-start:12px"><input type="checkbox" name="fajr_reset_students" value="1"> '
+        . 'Forget it and reload the students on the next visit</label></td></tr></table>';
+}
+add_action('show_user_profile', 'fajr_portal_admin_links');
+add_action('edit_user_profile', 'fajr_portal_admin_links');
+
+/** بيشيل أكواد من الحساب (المربوطة بكود تأكيد) ويمسح الكاش عشان البوابة تتحدث على طول */
+function fajr_portal_unlink_codes($user_id, $codes, $reset = false) {
+    $codes = array_map('strval', (array) $codes);
+    $left = array_values(array_diff(fajr_linked_codes_of($user_id), $codes));
+    update_user_meta($user_id, FAJR_LINKED_CODES_META, $left);
+    if ($reset || in_array(fajr_student_code_of($user_id), $codes, true)) {
+        delete_user_meta($user_id, FAJR_STUDENT_CODE_META);
+    }
+    delete_user_meta($user_id, 'fajr_students');
+    delete_user_meta($user_id, 'fajr_students_at');
+    return $left;
+}
+function fajr_portal_admin_save_links($user_id) {
+    if (!current_user_can('edit_users') || !current_user_can('edit_user', $user_id)) {
+        return;
+    }
+    $codes = isset($_POST['fajr_unlink']) ? array_map('sanitize_text_field', (array) wp_unslash($_POST['fajr_unlink'])) : array();
+    $reset = !empty($_POST['fajr_reset_students']);
+    if ($codes || $reset) {
+        fajr_portal_unlink_codes($user_id, $codes, $reset);
+        fajr_portal_log('Admin removed ' . count($codes) . ' linked code(s) from WordPress user ' . (int) $user_id
+            . ($reset ? ' and reset its students' : ''));
+    }
+}
+add_action('personal_options_update', 'fajr_portal_admin_save_links');
+add_action('edit_user_profile_update', 'fajr_portal_admin_save_links');
 
 /** هل الطالب جاي لشاشة الدخول من صفحة الدفع؟ (عشان رسالة المساعدة تقول "سجّل دخولك عشان تدفع") */
 function fajr_portal_login_is_for_payment() {

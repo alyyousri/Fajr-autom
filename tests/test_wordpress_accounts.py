@@ -310,6 +310,25 @@ class WordPressAccountTests(unittest.TestCase):
         "function wp_get_current_user() { return new WP_User(); }\n"
     )
 
+    def test_saved_code_is_not_sent_and_wrong_links_can_be_removed(self):
+        # 2026-12-06: الإيميل اتحط على الطالب الغلط في Odoo، الموقع حفظ كوده، وبعد التصحيح فضل مربوط بالحساب
+        snippet = os.path.join(ROOT, "wordpress", "portal-snippet.php")
+        out = self.run_php(self.PORTAL_HELPERS + f"require {snippet!r};\n"
+            "$GLOBALS['meta'][7]['fajr_student_code'] = 'WRONG-1';\n"
+            "$GLOBALS['meta'][7]['fajr_linked_codes'] = array('KID-1', 'KID-2');\n"
+            "$GLOBALS['meta'][7]['fajr_students'] = array(array('code' => 'WRONG-1'));\n"
+            "$GLOBALS['meta']['token_codes'] = fajr_portal_linked_for_token(7);\n"
+            "$GLOBALS['meta']['left'] = fajr_portal_unlink_codes(7, array('KID-2'));\n"
+            "$GLOBALS['meta']['after'] = array(get_user_meta(7, 'fajr_student_code', true), get_user_meta(7, 'fajr_students', true));\n"
+            "fajr_portal_unlink_codes(7, array(), true);\n"
+            "$GLOBALS['meta']['reset'] = get_user_meta(7, 'fajr_student_code', true);\n")
+        meta = out["meta"]
+        self.assertEqual(meta["token_codes"], ["KID-1", "KID-2"])  # الكود المحفوظ مش منهم
+        self.assertEqual(meta["left"], ["KID-1"])
+        self.assertEqual(meta["7"]["fajr_linked_codes"], ["KID-1"])
+        self.assertEqual(meta["after"], ["WRONG-1", ""])  # الكاش اتمسح عشان البوابة تتحدث
+        self.assertEqual(meta["reset"], "")
+
     def test_chips_show_every_student_and_mark_the_active_one(self):
         snippet = os.path.join(ROOT, "wordpress", "portal-snippet.php")
         out = self.run_php(self.PORTAL_HELPERS + f"require {snippet!r};\n"

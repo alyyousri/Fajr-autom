@@ -185,6 +185,12 @@ fee form's student checkbox, also explain what to do. All texts are in `fajr_por
 
 ## Several students per account (parents) and linking by confirmation code
 
+**Removing a wrong link (since plugin 1.2.2):** Users → edit the account → section *Fajr Student Portal*: tick
+*Remove* next to a code added with a confirmation code, or *Forget it and reload the students* to clear the saved
+code; then *Update User*. Students whose Odoo email is the account's email always show: fix the email in Odoo.
+The account's saved code is no longer sent to the service, so a student stops showing as soon as their email is
+corrected in Odoo (before, the saved code kept them linked).
+
 - All students on the account's email (e.g. siblings) are shown as **capsules** at the top of the portal; the active
   one is filled in, the others are links (`?fajr_student=<code>`).
 - **+ Add a student**: the parent types the child's student code; a 6-digit code is emailed to the child's email in
