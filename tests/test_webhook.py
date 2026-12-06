@@ -192,15 +192,40 @@ class AuthTests(WebhookTestCase):
 
 # ---------------------------------------------------------------- أون لاين فقط
 class StudyModeTests(WebhookTestCase):
-    def test_onsite_is_skipped_without_touching_any_system(self):
+    def test_onsite_without_a_branch_is_skipped_without_touching_any_system(self):
         for value in ("On-site", "on site", "Onsite", "ON_SITE", " on-site "):
             with self.subTest(value=value):
                 self.moodle.calls.clear()
                 response = self.send(study_mode=value)
                 self.assertEqual(response.status_code, 200)
-                self.assertEqual(response.get_json()["status"], "skipped")
+                self.assertEqual(response.get_json(), {"status": "skipped", "reason": "onsite_branch_missing"})
                 self.assertEqual(self.moodle.calls, [])
         self.odoo.assert_not_called()
+        self.assertEqual(FakeMailAPI.sent, [])
+
+    def test_onsite_with_a_branch_gets_odoo_and_an_email_but_no_moodle(self):
+        response = self.send(study_mode="On-site", branch="hay8")
+        self.assertEqual(response.status_code, 200)
+        body = response.get_json()
+        self.assertEqual(body["status"], "onsite")
+        self.assertIsNone(body["user_id"])
+        self.assertTrue(body["odoo"]["success"])
+        self.assertEqual(self.odoo.call_args[0][0]["onsite_branch"], "HAY8")
+        self.assertEqual(self.moodle.calls, [])  # من غير Moodle
+        self.assertEqual(len(FakeMailAPI.sent), 1)
+        mail = str(FakeMailAPI.sent[0])
+        self.assertIn("Hay El Thamen", mail)
+        self.assertNotIn("Password", mail)
+
+    def test_onsite_unknown_branch_is_skipped(self):
+        response = self.send(study_mode="On-site", branch="ONL")
+        self.assertEqual(response.get_json()["reason"], "onsite_branch_missing")
+        self.odoo.assert_not_called()
+
+    def test_onsite_existing_student_gets_no_new_email(self):
+        self.odoo.return_value = dict(self.odoo.return_value, already_existed=True)
+        response = self.send(study_mode="On-site", branch="NCR")
+        self.assertEqual(response.get_json()["status"], "onsite")
         self.assertEqual(FakeMailAPI.sent, [])
 
     def test_online_variants_are_registered(self):
@@ -225,8 +250,8 @@ class StudyModeTests(WebhookTestCase):
         self.odoo.assert_not_called()
 
     def test_alternative_key_name_is_accepted(self):
-        response = self.send(study_mode=None, studyMode="On-site")
-        self.assertEqual(response.get_json()["status"], "skipped")
+        response = self.send(study_mode=None, studyMode="On-site", branch="NCR")
+        self.assertEqual(response.get_json()["status"], "onsite")
 
 
 # ---------------------------------------------------------------- المدخلات
@@ -989,6 +1014,23 @@ class OdooServiceTests(unittest.TestCase):
             result = O.create_odoo_student({"first_name": "Ali", "email": "a@b.com", "gender": ""})
         self.assertTrue(result["success"])
         self.assertTrue(result["already_existed"])
+
+    def test_onsite_student_gets_the_chosen_branch_and_no_category(self):
+        models = mock.Mock()
+        models.execute_kw.side_effect = [65700, [{O.STUDENT_CODE_FIELD: "FM-2026-فجر الحي الثامن-001"}]]
+        with mock.patch.object(O, "find_student_by_email", return_value=None), \
+                mock.patch.object(O, "_get_connection", return_value=(1, models)):
+            result = O.create_odoo_student({"first_name": "Mona", "email": "m@x.com", "gender": "Female",
+                                            "onsite_branch": "hay8"})
+        vals = models.execute_kw.call_args_list[0][0][5][0]
+        self.assertEqual(vals["branch"], 248)  # فجر الحي الثامن
+        self.assertNotIn("category_id", vals)  # الموظف بيحدد التصنيف وقائمة الأسعار
+        self.assertNotIn("price_list", vals)
+        self.assertEqual(result["gr_no"], "FM-2026-فجر الحي الثامن-001")
+        self.assertEqual(O.ONSITE_BRANCH_IDS, {"NCR": 1, "HAY8": 248, "DOK": 189, "MAD": 190})
+        with mock.patch.object(O, "find_student_by_email", return_value=None):
+            bad = O.create_odoo_student({"first_name": "M", "email": "m@x.com", "gender": "f", "onsite_branch": "PARIS"})
+        self.assertFalse(bad["success"])
 
     def test_fault_summary_drops_the_student_row(self):
         import xmlrpc.client

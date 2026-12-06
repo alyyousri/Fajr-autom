@@ -58,6 +58,14 @@ define('FAJR_WEBHOOK_SECRET', 'the-same-value-as-WEBHOOK_SECRET');
 
 The snippet uses the `wp-config.php` value when it exists, so the snippet text can stay identical everywhere.
 
+## On-site registration (since 2026-12-06)
+The admission form has a *Dropdown* with Name Attribute `branch`, shown when study mode is On-site, with the
+values `NCR`, `HAY8`, `DOK`, `MAD` (labels as you like). For an On-site submission the service creates the student
+**in Odoo only**, in that branch (`ODOO_ONSITE_BRANCH_IDS`, default `NCR=1,HAY8=248,DOK=189,MAD=190`), so the code
+follows the branch (`MA-2026-NCR-…`, `…-فجر الحي الثامن-…`, `…-Dokki branch-…`, `…-Maddi-…`). Category and price
+list stay empty for the staff to set. The student gets a short welcome email with the code (no Moodle account).
+On-site without a valid branch is skipped and logged (handled by hand as before).
+
 ## Fields sent
 `first_name`, `last_name`, `arabic_name`, `mobile`, `email`, `birth_date`, `gender`,
 `study_mode` (Online / On-site – the server ignores On-site) and `placement_slot` (optional).

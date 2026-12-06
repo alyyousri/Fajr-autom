@@ -41,6 +41,21 @@ ODOO_PRICELIST_ID = _int_env("ODOO_PRICELIST_ID", "75")  # Group OnLine (product
 # راجع إن الرقم ده هو فرع الـ Online فعلًا. اكتب 0 لو عايز تتجاهل الفرع.
 ODOO_BRANCH_ID = _int_env("ODOO_BRANCH_ID", "548")
 
+
+def _branch_ids(raw):
+    """'NCR=1,HAY8=248' -> {'NCR': 1, 'HAY8': 248}"""
+    found = {}
+    for part in str(raw or "").split(","):
+        key, _, value = part.partition("=")
+        if key.strip() and value.strip().isdigit():
+            found[key.strip().upper()] = int(value.strip())
+    return found
+
+
+# الأونسايت (قرار صاحب المشروع 2026-12-06): الطالب بيختار الفرع في فورم القبول، والطالب بيتعمل في Odoo بفرعه
+# (حساب تحليلي op.student.branch) وكوده بيطلع حسب الفرع. التصنيف وقائمة الأسعار بيحددهم الموظف بعدين.
+ONSITE_BRANCH_IDS = _branch_ids(os.getenv("ODOO_ONSITE_BRANCH_IDS", "NCR=1,HAY8=248,DOK=189,MAD=190"))
+
 # اسم الحقل اللي فيه كود الطالب (زي FM-2005-NCR-001634) في op.student.
 # الكود القديم كان بيقرأ name_seq، بينما التعليق القديم بيذكر gr_no.
 # لو الكود الصحيح موجود في حقل تاني، غيّره من متغير البيئة ODOO_STUDENT_CODE_FIELD.
@@ -276,6 +291,10 @@ def create_odoo_student(form_data):
 
         full_name = arabic_name or f"{first_name} {last_name}".strip()
 
+        onsite_branch = str(form_data.get("onsite_branch") or "").strip().upper()
+        if onsite_branch and onsite_branch not in ONSITE_BRANCH_IDS:
+            return {"success": False, "error": "unknown on-site branch"}
+
         student_vals = {
             "first_name": first_name,
             "last_name": last_name,
@@ -289,8 +308,12 @@ def create_odoo_student(form_data):
             "price_list": ODOO_PRICELIST_ID,
         }
 
-        # نضيف الفرع بس لو الـ ID متحدد فعلا (عشان منبعتش False غلط)
-        if ODOO_BRANCH_ID:
+        if onsite_branch:
+            # أونسايت: فرعه اللي اختاره، ومن غير تصنيف/قائمة أسعار (الموظف بيحددهم عند المراجعة)
+            student_vals["branch"] = ONSITE_BRANCH_IDS[onsite_branch]
+            del student_vals["category_id"], student_vals["price_list"]
+        elif ODOO_BRANCH_ID:
+            # أونلاين: نضيف الفرع بس لو الـ ID متحدد فعلا (عشان منبعتش False غلط)
             student_vals["branch"] = ODOO_BRANCH_ID
 
         uid, models = _get_connection()

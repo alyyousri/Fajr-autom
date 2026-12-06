@@ -455,6 +455,59 @@ def _public_odoo(odoo_result):
     }
 
 
+ONSITE_BRANCH_NAMES = {"NCR": "Nasr City", "HAY8": "Hay El Thamen (8th District)", "DOK": "Dokki", "MAD": "Maadi"}
+
+
+def _onsite_body(first_name, student_code, branch):
+    return f"""
+    {_WRAP_OPEN}
+        <h2>Hello {html.escape(first_name)},</h2>
+        <p>Thank you for registering at <b>Fajr Center for Arabic Language</b>,
+        {html.escape(ONSITE_BRANCH_NAMES.get(branch, branch))} branch.</p>
+        {_student_code_html(student_code)}
+        <p>Our team at the branch will contact you soon to complete your registration
+        (placement test, class schedule and fees).</p>
+        <p>You will also receive an email to set the password of your account on
+        <a href="https://fajr.com/student-portal/">fajr.com</a>: there you can follow your classes, results and invoices.</p>
+        <p>If you have any questions, contact us at info@fajr.com</p>
+    </div>
+    """
+
+
+def _register_onsite(data, first_name, last_name, arabic_name, mobile, email, birth_date, gender):
+    """
+    تسجيل أونسايت: الطالب بيتعمل في Odoo بس، في الفرع اللي اختاره في فورم القبول (والكود بيطلع حسب الفرع)،
+    وإيميل ترحيب فيه الكود. من غير Moodle. فرع ناقص أو مش معروف = مايتسجلش (القسم يسجله يدويًا زي الأول).
+    """
+    branch = _s(data.get("branch")).upper()
+    if branch not in odoo_service.ONSITE_BRANCH_IDS:
+        logger.warning("Skipped: on-site submission without a valid branch (value=%r) - handled manually", branch[:20])
+        return jsonify({"status": "skipped", "reason": "onsite_branch_missing"}), 200
+    student = {"first_name": first_name, "last_name": last_name, "arabic_name": arabic_name, "mobile": mobile,
+               "email": email, "birth_date": birth_date, "gender": gender, "onsite_branch": branch}
+    warnings = []
+    try:
+        odoo_result = create_odoo_student(student)
+    except Exception:
+        logger.exception("Odoo call crashed")
+        odoo_result = {"success": False}
+    if odoo_result.get("success"):
+        logger.info("Odoo: on-site student %s (id=%s, branch %s)",
+                    "already existed" if odoo_result.get("already_existed") else "created",
+                    odoo_result.get("odoo_student_id"), branch)
+    else:
+        logger.error("Odoo failed (on-site, branch %s): %s", branch, odoo_result.get("error"))
+        warnings.append("odoo_failed")
+        if odoo_result.get("retryable"):
+            _schedule_odoo_retry(email, student, 1)
+    code = odoo_result.get("gr_no") or ""
+    if odoo_result.get("success") and not odoo_result.get("already_existed"):
+        if not send_email(email, first_name, "Welcome to Fajr Center - your registration", _onsite_body(first_name, code, branch)):
+            warnings.append("email_failed")
+    status = "onsite" if odoo_result.get("success") else "partial"
+    return _response(status, warnings, None, odoo_result)
+
+
 def _response(status, warnings, user_id, odoo_result):
     body = {"status": status, "user_id": user_id, "odoo": _public_odoo(odoo_result)}
     if warnings:
@@ -596,12 +649,9 @@ def webhook():
     empty = sorted(k for k in data if k not in filled)
     logger.info("Webhook received, fields: %s, empty: %s", filled, empty)
 
-    # ---- 3) التسجيل لقسم الأون لاين فقط ----
+    # ---- 3) نوع الدراسة: أونلاين (Odoo + Moodle) أو أونسايت (Odoo بس، في الفرع اللي اختاره) ----
     raw_mode = _first_value(data, STUDY_MODE_KEYS)
     study_mode = classify_study_mode(raw_mode)
-    if study_mode == "onsite":
-        logger.info("Skipped: on-site submission (handled manually by the department)")
-        return jsonify({"status": "skipped", "reason": "onsite"}), 200
     if study_mode is None:
         reason = "study_mode_unrecognized" if raw_mode else "study_mode_missing"
         logger.error("Rejected: %s (value=%r)", reason, raw_mode[:40])
@@ -620,6 +670,9 @@ def webhook():
     if not EMAIL_RE.match(email):
         logger.error("Rejected: missing or invalid email")
         return jsonify({"status": "error", "message": "a valid email is required"}), 400
+
+    if study_mode == "onsite":
+        return _register_onsite(data, first_name, last_name, arabic_name, mobile, email, birth_date, gender)
 
     warnings = []
 
