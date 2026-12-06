@@ -58,6 +58,14 @@ define('FAJR_WEBHOOK_SECRET', 'the-same-value-as-WEBHOOK_SECRET');
 
 The snippet uses the `wp-config.php` value when it exists, so the snippet text can stay identical everywhere.
 
+## On-site registration (since 2026-12-06)
+The admission form has a *Dropdown* with Name Attribute `branch`, shown when study mode is On-site, with the
+values `NCR`, `HAY8`, `DOK`, `MAD` (labels as you like). For an On-site submission the service creates the student
+**in Odoo only**, in that branch (`ODOO_ONSITE_BRANCH_IDS`, default `NCR=1,HAY8=248,DOK=189,MAD=190`), so the code
+follows the branch (`MA-2026-NCR-…`, `…-فجر الحي الثامن-…`, `…-Dokki branch-…`, `…-Maddi-…`). Category and price
+list stay empty for the staff to set. The student gets a short welcome email with the code (no Moodle account).
+On-site without a valid branch is skipped and logged (handled by hand as before).
+
 ## Fields sent
 `first_name`, `last_name`, `arabic_name`, `mobile`, `email`, `birth_date`, `gender`,
 `study_mode` (Online / On-site – the server ignores On-site) and `placement_slot` (optional).
@@ -176,6 +184,12 @@ fee form's student checkbox, also explain what to do. All texts are in `fajr_por
 `fajr_portal_new_user_email()` and `fajr_portal_text()`.
 
 ## Several students per account (parents) and linking by confirmation code
+
+**Removing a wrong link (since plugin 1.2.2):** Users → edit the account → section *Fajr Student Portal*: tick
+*Remove* next to a code added with a confirmation code, or *Forget it and reload the students* to clear the saved
+code; then *Update User*. Students whose Odoo email is the account's email always show: fix the email in Odoo.
+The account's saved code is no longer sent to the service, so a student stops showing as soon as their email is
+corrected in Odoo (before, the saved code kept them linked).
 
 - All students on the account's email (e.g. siblings) are shown as **capsules** at the top of the portal; the active
   one is filled in, the others are links (`?fajr_student=<code>`).

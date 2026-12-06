@@ -3,8 +3,8 @@
  * WPCode Snippet: إرسال بيانات فورم القبول (Fluent Forms) إلى Flask Webhook بتاع Fajr-autom
  * (Odoo + Moodle + Email)
  *
- * التسجيل التلقائي لقسم الأون لاين فقط: السيرفر بيتجاهل On-site (study_mode)،
- * فالسنيبت بيبعت كل الطلبات والسيرفر هو اللي بيقرر.
+ * أونلاين: Odoo + Moodle + إيميل. أونسايت: Odoo بس في الفرع اللي الطالب اختاره (حقل branch) + إيميل بالكود.
+ * السنيبت بيبعت كل الطلبات والسيرفر هو اللي بيقرر.
  *
  * حساب ووردبريس: كل طالب بيسجل في الفورم بيتعمل له حساب ووردبريس بإيميله (لو مش موجود)، ووردبريس بيبعتله
  * رابط يحط منه كلمة المرور (ده كمان بيثبت إن الإيميل بتاعه). لو Odoo عمل له طالب جديد دلوقتي، كود الطالب
@@ -78,6 +78,8 @@ function fajr_field_map() {
         // اسم حقل الجنس في فورم القبول (Name Attribute في Fluent Forms) هو input_radio
         'gender'         => array('gender', 'input_radio'),
         'study_mode'     => array('study_mode', 'studyMode', 'study_type'),
+        // الفرع للأونسايت (Dropdown بالقيم NCR / HAY8 / DOK / MAD زي فورم الدفع)
+        'branch'         => array('branch', 'onsite_branch'),
         // موعد اختبار تحديد المستوى اللي الطالب اختاره من الكالندر (اختياري)
         // كالندر الحجز (Fluent Booking) في الفورم: Name Attribute = fcal_booking
         'placement_slot' => array('placement_slot', 'placement_date', 'exam_date', 'fcal_booking'),

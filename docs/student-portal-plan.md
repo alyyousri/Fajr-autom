@@ -202,6 +202,14 @@ the rest is still shown. Up to 50 records per section.
 5. Refunds in WooCommerce/Stripe: credit note in Odoo or by hand (now: by hand).
 6. WooCommerce checkout type (classic vs block) on the live site.
 
+## On-site registration (2026-12-06, owner)
+- Admission form: branch dropdown (`branch`: NCR / HAY8 / DOK / MAD). On-site = Odoo only, in the chosen branch; the
+  code follows the branch. No category/price list (staff set them). Welcome email with the code; no Moodle.
+- Tried on stage_db: dummy students in each branch got `MA-2026-NCR-…`, `MA-2026-فجر الحي الثامن-…`,
+  `MA-2026-Dokki branch-…`, `MA-2026-Maddi-…`.
+- Later: pre-select the branch in the payment form from Odoo (branch `claude/wonderful-cori-hp41o1`, commit 4c98c12),
+  once on-site students are registered in their real branch.
+
 ## Real companies only (2026-12-05, owner)
 - Some Odoo companies are not real (tax/accounting adjustments). The portal shows invoices and enrolments only from
   companies 1, 2, 3, 8, 9 (`PORTAL_COMPANY_IDS`). Before the change, 3,522 invoices of جمعية فجر للغة العربية and 30 of
