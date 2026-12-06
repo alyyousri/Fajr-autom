@@ -269,6 +269,8 @@ function fajr_portal_remember_students($user_id, $students) {
                 'code'   => sanitize_text_field($st['code']),
                 'name'   => isset($st['name']) && is_string($st['name']) ? sanitize_text_field($st['name']) : '',
                 'gender' => isset($st['gender']) && is_string($st['gender']) ? sanitize_key($st['gender']) : '',
+                // فرع الطالب الحالي في Odoo (الاختيار الأول في فورم الدفع)
+                'branch' => isset($st['branch']) && is_string($st['branch']) ? strtoupper(sanitize_key($st['branch'])) : '',
             );
         }
     }
@@ -1657,11 +1659,21 @@ $fajr_ff_render_branch = function ($data, $form = null) {
     }
     $slot = (int) substr($name, strlen(FAJR_FF_BRANCH_PREFIX));
     $students = fajr_ff_account_students();
+    $branches = fajr_ff_branches();
+    $current = '';
     if ($slot >= 1 && isset($students[$slot - 1])) {
         $who = $students[$slot - 1]['name'] !== '' ? $students[$slot - 1]['name'] : $students[$slot - 1]['code'];
         $data['settings']['label'] = 'Branch for ' . $who;
+        $current = isset($students[$slot - 1]['branch']) ? (string) $students[$slot - 1]['branch'] : '';
     }
-    $data['settings']['help_message'] = 'The branch this payment is for.';
+    if ($current !== '' && isset($branches[$current])) {
+        // الفرع المسجل للطالب في Odoo هو الاختيار الأول، والدافع يقدر يغيّره
+        $data['attributes']['value'] = $current;
+        $data['settings']['help_message'] = 'Your branch on record: ' . $branches[$current]
+            . '. Change it only if this payment is for another branch.';
+    } else {
+        $data['settings']['help_message'] = 'The branch this payment is for.';
+    }
     $options = array();
     foreach (fajr_ff_branches() as $value => $label) {
         $options[] = array('label' => $label, 'value' => $value, 'calc_value' => '');

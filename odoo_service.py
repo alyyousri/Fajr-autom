@@ -423,6 +423,31 @@ def _money(value):
     return round(float(value), 2) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
 
+# فرع الطالب الحالي في Odoo (op.student.branch = حساب تحليلي) -> كود الفرع اللي فورم الدفع والمدفوعات بيفهموه.
+# أسماء الفروع في Odoo مش موحدة ("[BR03] NCR"، "Dokki branch"، "Maddi"، "فجر الحي الثامن"...)، فبندور على علامات.
+_BRANCH_MARKS = (
+    ("HAY8", ("الحي الثامن", "HAY", "8TH")),
+    ("ONL", ("BRO4", "ONL")),
+    ("DOK", ("BR01", "DOK")),
+    ("MAD", ("BR02", "MAD")),
+    ("NCR", ("BR03", "NCR", "مدينة نصر", "NASR")),
+)
+
+
+def branch_key(value):
+    """'[BRO4] ONL' -> 'ONL'، 'فجر الحي الثامن' -> 'HAY8'، مش معروف -> None"""
+    text = _m2o_name(value).upper() if isinstance(value, (list, tuple)) else str(value or "").upper()
+    for key, marks in _BRANCH_MARKS:
+        if any(mark.upper() in text for mark in marks):
+            return key
+    return None
+
+
+def _code_branch(code):
+    """الفرع من كود الطالب: 'MA-2026-[BRO4] ONL-037519' -> 'ONL'، 'FM-2005-NCR-001634' -> 'NCR'"""
+    return branch_key(code)
+
+
 def find_students_for_portal(email, code=None):
     """
     سجلات op.student للبوابة. بالكود (code) لو متبعت: مطابقة تامة لكود الطالب. وإلا بالإيميل: مطابقة تامة
@@ -442,7 +467,7 @@ def find_students_for_portal(email, code=None):
         ODOO_DB, uid, ODOO_PASSWORD,
         "op.student", "search_read",
         [domain],
-        {"fields": ["id", "name", "email", "category_id", "partner_id", "gender", STUDENT_CODE_FIELD], "limit": 10},
+        {"fields": ["id", "name", "email", "category_id", "partner_id", "gender", "branch", STUDENT_CODE_FIELD], "limit": 10},
     )
     students = []
     for row in rows:
@@ -463,6 +488,9 @@ def find_students_for_portal(email, code=None):
             "email": row_email,
             # m/f في op.student -> male/female (للصورة الرمزية في البوابة)
             "gender": {"m": "male", "f": "female"}.get(row.get("gender")),
+            # الفرع اللي في كود الطالب (الاختيار الأول في فورم الدفع، قرار صاحب المشروع 2026-12-07)،
+            # وإلا فرعه في Odoo لو الكود مافيهوش فرع واضح
+            "branch": _code_branch(row.get(STUDENT_CODE_FIELD)) or branch_key(row.get("branch")),
         })
     return students
 
