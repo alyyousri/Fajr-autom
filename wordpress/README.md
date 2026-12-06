@@ -202,6 +202,8 @@ In Fluent Forms (form 4):
    *show if `pay_for` contains `1`* (… `2`, …). Their labels become "Amount for <name>".
 3. Five *Dropdown* fields named `branch_1` … `branch_5`, each with the same condition as its `amount_N`. Options
    can be anything: the plugin fills them (Nasr City, Hay El Thamen, Dokki, Maadi, Online) and requires a choice.
+   Since plugin 1.3.0 the student's current branch in Odoo (`op.student.branch`, else the branch in the code) is
+   pre-selected with the note "Your branch on record: …"; the payer can change it.
 4. The online fee field (`custom-payment-amount_1`): calculation = 2.5 % of `amount_1 + … + amount_5`.
 5. Name and email: not needed after login. Name: a *Hidden* field with the value `{user.display_name}`. Email: keep a
    real *Email* field (Payment Settings require one) with *Default Value* `{user.user_email}` and *Container Class*

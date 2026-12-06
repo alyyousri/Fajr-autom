@@ -907,7 +907,7 @@ def portal_me():
     record = None
     if students:
         record = next((item for item in students if item["code"] and item["code"] == wanted), students[0])
-    student = {key: record.get(key) for key in ("name", "code", "category", "gender")} if record else None
+    student = {key: record.get(key) for key in ("name", "code", "category", "gender", "branch")} if record else None
     odoo_sections = {"enrollments": None, "results": None, "invoices": None, "upcoming_fees": None}
     if record:
         loaders = {
@@ -945,7 +945,7 @@ def portal_me():
     return _portal_json({
         "status": "ok",
         # كل الطلاب اللي الحساب يقدر يشوفهم (للكبسولات)، والمختار منهم في "student"
-        "students": [{key: item.get(key) for key in ("name", "code", "category", "gender")} for item in students or []],
+        "students": [{key: item.get(key) for key in ("name", "code", "category", "gender", "branch")} for item in students or []],
         "student": student,
         **odoo_sections,
         "moodle_courses": courses,
