@@ -6,6 +6,8 @@ Fluent Forms (WordPress) -> Flask webhook -> Odoo + Moodle + Brevo
 (القسم بيتواصل معاهم يدويًا).
 """
 import hmac
+import base64
+import binascii
 import html
 import logging
 import os
@@ -39,7 +41,8 @@ logging.basicConfig(
 logger = logging.getLogger("fajr")
 
 app = Flask(__name__)
-app.config["MAX_CONTENT_LENGTH"] = 64 * 1024  # الفورم صغيرة: نرفض أي طلب ضخم
+# الفورم صغيرة، بس تسجيل الأونسايت ممكن معاه صورة شخصية وصورة جواز (لحد 8 ميجا لكل ملف كـ base64)
+app.config["MAX_CONTENT_LENGTH"] = 24 * 1024 * 1024
 
 
 def _int_env(name, default):
@@ -474,17 +477,45 @@ def _onsite_body(first_name, student_code, branch):
     """
 
 
+_ATTACHMENT_NAME_RE = re.compile(r"^[\w .()\-]{1,80}\.(jpe?g|png|webp|gif|pdf|heic)$", re.I)
+
+
+def _clean_attachments(raw):
+    """ملفات فورم القبول (صورة شخصية، جواز...): لحد 4 ملفات، اسم وامتداد معروف، وbase64 سليم لحد 8 ميجا"""
+    files = []
+    for item in (raw if isinstance(raw, list) else [])[:4]:
+        if not isinstance(item, dict):
+            continue
+        name, data_b64 = _s(item.get("name"))[:90], str(item.get("data") or "")
+        if not _ATTACHMENT_NAME_RE.match(name) or not data_b64 or len(data_b64) > 11_200_000:
+            logger.warning("Registration: an attachment was skipped (name or size not accepted)")
+            continue
+        try:
+            base64.b64decode(data_b64, validate=True)
+        except (ValueError, binascii.Error):
+            logger.warning("Registration: an attachment was skipped (bad data)")
+            continue
+        files.append({"name": name, "data": data_b64})
+    return files
+
+
 def _register_onsite(data, first_name, last_name, arabic_name, mobile, email, birth_date, gender):
     """
     تسجيل أونسايت: الطالب بيتعمل في Odoo بس، في الفرع اللي اختاره في فورم القبول (والكود بيطلع حسب الفرع)،
     وإيميل ترحيب فيه الكود. من غير Moodle. فرع ناقص أو مش معروف = مايتسجلش (القسم يسجله يدويًا زي الأول).
     """
     branch = _s(data.get("branch")).upper()
+    if not branch and _s(data.get("in_egypt")).lower().startswith("no"):
+        branch = "NCR"  # تسجيل مبدئي من بلده: مفيش فرع مختار، فبيتسجل على مدينة نصر (الموظفين يغيّروه بعدين)
     if branch not in odoo_service.ONSITE_BRANCH_IDS:
         logger.warning("Skipped: on-site submission without a valid branch (value=%r) - handled manually", branch[:20])
         return jsonify({"status": "skipped", "reason": "onsite_branch_missing"}), 200
+    address = data.get("address") if isinstance(data.get("address"), dict) else {}
     student = {"first_name": first_name, "last_name": last_name, "arabic_name": arabic_name, "mobile": mobile,
-               "email": email, "birth_date": birth_date, "gender": gender, "onsite_branch": branch}
+               "email": email, "birth_date": birth_date, "gender": gender, "onsite_branch": branch,
+               "nationality": _s(data.get("nationality"))[:60],
+               "address": {k: _s(address.get(k))[:120] for k in ("street", "street2", "city", "state", "zip") if _s(address.get(k))},
+               "attachments": _clean_attachments(data.get("attachments"))}
     warnings = []
     try:
         odoo_result = create_odoo_student(student)
@@ -673,6 +704,7 @@ def webhook():
 
     if study_mode == "onsite":
         return _register_onsite(data, first_name, last_name, arabic_name, mobile, email, birth_date, gender)
+    nationality = _s(data.get("nationality"))[:60]
 
     warnings = []
 
@@ -687,6 +719,7 @@ def webhook():
         "email": email,
         "birth_date": birth_date,
         "gender": gender,
+        "nationality": nationality,
     }
     try:
         odoo_result = create_odoo_student(odoo_student)

@@ -6,6 +6,7 @@
 التشغيل من مجلد المشروع:
     python -m unittest discover -s tests -v
 """
+import base64
 import json
 import os
 import shutil
@@ -328,6 +329,24 @@ class WordPressAccountTests(unittest.TestCase):
         self.assertEqual(meta["7"]["fajr_linked_codes"], ["KID-1"])
         self.assertEqual(meta["after"], ["WRONG-1", ""])  # الكاش اتمسح عشان البوابة تتحدث
         self.assertEqual(meta["reset"], "")
+
+    def test_registration_files_are_read_from_the_uploads_folder_only(self):
+        snippet = os.path.join(ROOT, "wordpress", "wpcode-snippet.php")
+        with tempfile.TemporaryDirectory() as uploads:
+            os.makedirs(os.path.join(uploads, "fluentform"))
+            with open(os.path.join(uploads, "fluentform", "me.JPG"), "wb") as handle:
+                handle.write(b"photo-bytes")
+            with open(os.path.join(uploads, "..", "secret.txt"), "w") as handle:
+                handle.write("x")
+            out = self.run_php(
+                f"function wp_upload_dir() {{ return array('baseurl' => 'https://fajr.com/wp-content/uploads', 'basedir' => {uploads!r}); }}\n"
+                f"require {snippet!r};\n"
+                "$GLOBALS['meta']['files'] = fajr_registration_attachments(array(\n"
+                "  'personal_photo' => array('https://fajr.com/wp-content/uploads/fluentform/me.JPG'),\n"
+                "  'Passport_Copy' => array('https://evil.example/x.pdf', 'https://fajr.com/wp-content/uploads/../secret.txt')));\n")
+        files = out["meta"]["files"]
+        self.assertEqual([f["name"] for f in files], ["Personal photo.jpg"])
+        self.assertEqual(base64.b64decode(files[0]["data"]), b"photo-bytes")
 
     def test_chips_show_every_student_and_mark_the_active_one(self):
         snippet = os.path.join(ROOT, "wordpress", "portal-snippet.php")

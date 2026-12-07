@@ -317,11 +317,13 @@ def create_odoo_student(form_data):
             student_vals["branch"] = ODOO_BRANCH_ID
 
         uid, models = _get_connection()
+        student_vals.update(_extra_student_vals(models, uid, form_data))
         student_id = models.execute_kw(
             ODOO_DB, uid, ODOO_PASSWORD,
             "op.student", "create",
             [student_vals],
         )
+        _attach_files(models, uid, student_id, form_data.get("attachments"))
 
         # كود الطالب بيتحدد تلقائي بواسطة الـ sequence في Odoo وقت الـ create
         # فبنعمل read تاني بعد الإنشاء عشان نجيبه
@@ -353,6 +355,57 @@ def create_odoo_student(form_data):
     except Exception as e:
         logger.error("Odoo unexpected error (%s): %s", type(e).__name__, e)
         return {"success": False, "error": str(e), "retryable": _is_transient_error(e)}
+
+
+def _country_id(models, uid, value):
+    """الدولة من كود (EG) أو اسم (Egypt)"""
+    value = str(value or "").strip()
+    if not value:
+        return False
+    domain = [["code", "=", value.upper()]] if len(value) == 2 else [["name", "=ilike", value]]
+    rows = models.execute_kw(ODOO_DB, uid, ODOO_PASSWORD, "res.country", "search_read", [domain], {"fields": ["id"], "limit": 1})
+    return rows[0]["id"] if rows else False
+
+
+def _extra_student_vals(models, uid, form_data):
+    """الجنسية والعنوان من فورم القبول. أي مشكلة هنا مابتوقفش التسجيل"""
+    vals = {}
+    try:
+        nationality = _country_id(models, uid, form_data.get("nationality"))
+        if nationality:
+            vals["nationality"] = nationality
+        address = form_data.get("address") or {}
+        for key in ("street", "street2", "city", "zip"):
+            if address.get(key):
+                vals[key] = str(address[key])[:120]
+        if form_data.get("onsite_branch") and address:
+            egypt = _country_id(models, uid, "EG")
+            if egypt:
+                vals["country_id"] = egypt
+                if address.get("state"):
+                    states = models.execute_kw(ODOO_DB, uid, ODOO_PASSWORD, "res.country.state", "search_read",
+                                               [[["country_id", "=", egypt], ["name", "=ilike", str(address["state"]).strip()]]],
+                                               {"fields": ["id"], "limit": 1})
+                    if states:
+                        vals["state_id"] = states[0]["id"]
+                    elif not vals.get("city"):
+                        vals["city"] = str(address["state"])[:120]
+    except Exception as exc:
+        logger.warning("Odoo: nationality/address not set (%s)", type(exc).__name__)
+    return vals
+
+
+def _attach_files(models, uid, student_id, attachments):
+    """الصورة الشخصية وصورة الجواز مرفقات على الطالب (ir.attachment). فشل مرفق مايوقفش التسجيل"""
+    for item in attachments or []:
+        try:
+            models.execute_kw(ODOO_DB, uid, ODOO_PASSWORD, "ir.attachment", "create", [{
+                "name": item["name"], "datas": item["data"], "res_model": "op.student", "res_id": student_id,
+            }])
+        except Exception as exc:
+            logger.warning("Odoo: attachment not saved on student %s (%s)", student_id, type(exc).__name__)
+    if attachments:
+        logger.info("Odoo: %d attachment(s) saved on student %s", len(attachments), student_id)
 
 
 # ===== بوابة الطالب (قراءة فقط) =====
