@@ -40,7 +40,7 @@ function username_exists($login) {
     return false;
 }
 function wp_generate_password() { return 'x'; }
-function get_option($k, $d = false) { return $d; }
+function get_option($k, $d = false) { return isset($GLOBALS['opts'][$k]) ? $GLOBALS['opts'][$k] : $d; }
 function wp_insert_user($data) {
     $u = (object) array('ID' => 100 + count($GLOBALS['users']), 'user_email' => $data['user_email'],
                         'user_login' => $data['user_login'], 'role' => $data['role']);
@@ -377,12 +377,55 @@ class WordPressAccountTests(unittest.TestCase):
                              (400, {"status": "wrong_code", "tries_left": 4}), pending)
         self.assertNotIn("fajr_linked_codes", out["meta"]["7"])
         self.assertIn("Tries left: 4", out["meta"]["7"]["fajr_link_flash"]["message"])
-        self.assertEqual(out["mails"][0][1], {"challenge": "CH.SIG", "otp": "123456"})
+        self.assertEqual(out["mails"][0][1], {"challenge": "CH.SIG", "otp": "12 34 56"})  # الخدمة بتوحّد الإجابة
         out = self.link_post({"fajr_link_nonce": "ok", "fajr_link_action": "confirm", "fajr_otp": "123456"},
                              (200, {"status": "linked", "code": "MA-2026-[BRO4] ONL-037526"}), pending)
         self.assertEqual(out["meta"]["7"]["fajr_linked_codes"], ["MA-2026-[BRO4] ONL-037526"])
         self.assertNotIn("fajr_link_challenge", out["meta"]["7"])
         self.assertIn("fajr_student=MA-2026-%5BBRO4%5D%20ONL-037526", out["meta"]["redirect"])
+
+    def test_link_without_email_asks_a_detail_then_falls_back_to_approval(self):
+        out = self.link_post({"fajr_link_nonce": "ok", "fajr_link_action": "start", "fajr_code": "037699"},
+                             (200, {"status": "verify", "method": "mobile", "challenge": "CH.SIG"}))
+        pending = out["meta"]["7"]["fajr_link_challenge"]
+        self.assertEqual((pending["method"], pending["typed"]), ("mobile", "037699"))
+        self.assertEqual(out["mails"][0][1], {"code": "037699"})
+        out = self.link_post({"fajr_link_nonce": "ok", "fajr_link_action": "start", "fajr_code": "037699"},
+                             (200, {"status": "needs_approval", "code": "FM-2026-NCR-037699", "reason": "no_details"}))
+        self.assertEqual(out["meta"]["7"]["fajr_link_approval"]["code"], "FM-2026-NCR-037699")
+
+    def test_cannot_open_the_email_asks_another_way(self):
+        pending = ("$GLOBALS['meta'][7]['fajr_link_challenge'] = array('challenge' => 'CH.SIG', 'hint' => 'x', "
+                   "'method' => 'email', 'typed' => '037699', 'expires' => time() + 600);\n")
+        out = self.link_post({"fajr_link_nonce": "ok", "fajr_link_action": "other"},
+                             (200, {"status": "verify", "method": "birth_date", "challenge": "CH2.SIG"}), pending)
+        self.assertEqual(out["mails"][0][1], {"code": "037699", "mode": "other"})
+        self.assertEqual(out["meta"]["7"]["fajr_link_challenge"]["method"], "birth_date")
+
+    def test_approval_request_is_stored_once_and_approved_from_the_dashboard(self):
+        snippet = os.path.join(ROOT, "wordpress", "portal-snippet.php")
+        out = self.run_php(self.PORTAL_HELPERS
+            + "$GLOBALS['opts'] = array();\n"
+            "function update_option($k, $v, $a = null) { $GLOBALS['opts'][$k] = $v; }\n"
+            "function admin_url($p = '') { return 'https://fajr.com/wp-admin/' . $p; }\n"
+            "function wp_mail($to, $subject, $body) { $GLOBALS['meta']['mail'][] = array($to, $subject); return true; }\n"
+            "define('FAJR_PORTAL_PAGE_URL', 'https://fajr.com/student-portal/');\n"
+            f"require {snippet!r};\n"
+            "$GLOBALS['opts']['admin_email'] = 'team@fajr.com';\n"
+            "$u = new WP_User();\n"
+            "$GLOBALS['meta']['r1'] = fajr_link_request_add($u, 'FM-2026-NCR-037699', '037699', 'Sara Ali');\n"
+            "$GLOBALS['meta']['r2'] = fajr_link_request_add($u, 'FM-2026-NCR-037699', '037699', 'Sara Ali');\n"
+            "$ids = array_keys(fajr_link_requests());\n"
+            "$GLOBALS['meta']['ok'] = fajr_link_request_decide($ids[0], true, 1);\n"
+            "$GLOBALS['meta']['again'] = fajr_link_request_decide($ids[0], false, 1);\n"
+            "$GLOBALS['meta']['req'] = fajr_link_requests()[$ids[0]];\n")
+        meta = out["meta"]
+        self.assertEqual((meta["r1"], meta["r2"]), ("sent", "duplicate"))
+        self.assertTrue(meta["ok"])
+        self.assertFalse(meta["again"])  # اتحسم خلاص
+        self.assertEqual(meta["req"]["status"], "approved")
+        self.assertEqual(meta["7"]["fajr_linked_codes"], ["FM-2026-NCR-037699"])
+        self.assertEqual([m[0] for m in meta["mail"]], ["team@fajr.com", "parent@example.com"])
 
     def test_link_post_needs_a_valid_nonce(self):
         snippet = os.path.join(ROOT, "wordpress", "portal-snippet.php")
