@@ -101,8 +101,10 @@ def create_link_challenge(secret, student_code, wp_user_id, otp, ttl_seconds=900
     (mobile / birth_date / passport...): otp هنا القيمة الصحيحة بعد التوحيد، ومتخزنة كـ hash بس (ووردبريس مايشوفهاش).
     """
     nonce = nonce or _b64(os.urandom(12))
+    values = otp if isinstance(otp, (list, tuple)) else [otp]  # أكتر من إجابة صحيحة (زي رقمين موبايل في نفس الخانة)
+    hashes = [_otp_hash(secret, nonce, str(v)) for v in values]
     payload = {"c": str(student_code), "u": int(wp_user_id), "x": int((time.time() if now is None else now) + ttl_seconds),
-               "n": nonce, "h": _otp_hash(secret, nonce, str(otp)), "m": str(method)}
+               "n": nonce, "h": hashes[0] if len(hashes) == 1 else hashes, "m": str(method)}
     body = _b64(json.dumps(payload, separators=(",", ":")).encode("utf-8"))
     signature = _b64(hmac.new(_link_key(secret), body.encode("ascii"), hashlib.sha256).digest())
     return f"{body}.{signature}"
@@ -128,8 +130,11 @@ def open_link_challenge(secret, challenge, wp_user_id, now=None):
 def answer_matches(secret, payload, answer):
     """الإجابة (بعد التوحيد بنفس طريقة القيمة الصحيحة) مطابقة للي في التحدي؟"""
     answer = str(answer or "")
-    return bool(answer) and hmac.compare_digest(_otp_hash(secret, payload["n"], answer).encode("ascii"),
-                                                str(payload.get("h", "")).encode("ascii"))
+    if not answer:
+        return False
+    given = _otp_hash(secret, payload["n"], answer).encode("ascii")
+    stored = payload.get("h", "")
+    return any(hmac.compare_digest(given, str(h).encode("ascii")) for h in (stored if isinstance(stored, list) else [stored]))
 
 
 def otp_matches(secret, payload, otp):

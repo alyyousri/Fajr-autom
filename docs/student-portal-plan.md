@@ -202,6 +202,13 @@ the rest is still shown. Up to 50 records per section.
 5. Refunds in WooCommerce/Stripe: credit note in Odoo or by hand (now: by hand).
 6. WooCommerce checkout type (classic vs block) on the live site.
 
+## Adding a student by number, without email (2026-12-07, owner)
+- 79 % of students registered since 2025 have no valid email (4,718 of 5,970). Among them the confirmation detail is
+  the mobile number for 97 % (475 fields hold two numbers: either is accepted), the date of birth for 2 %, and 39
+  need the team's approval. Placeholders are ignored (birth date 2000-01-01, passport "@", "000000"...).
+- 3 tries per confirmation; 3 wrong answers for a student in 24 h send the payer to an approval request.
+- Tried on stage_db: serial -> mobile -> linked; 3 wrong answers -> request for approval.
+
 ## On-site registration (2026-12-06, owner)
 - Admission form: branch dropdown (`branch`: NCR / HAY8 / DOK / MAD). On-site = Odoo only, in the chosen branch; the
   code follows the branch. No category/price list (staff set them). Welcome email with the code; no Moodle.

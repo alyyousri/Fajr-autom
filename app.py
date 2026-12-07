@@ -1059,24 +1059,52 @@ def _normalize_answer(method, value):
     return re.sub(r"[^0-9A-Za-z]", "", text).upper()
 
 
+_PLACEHOLDER_DATES = {"2000-01-01", "1900-01-01", "1970-01-01"}
+
+
+def _usable_answers(method, raw):
+    """
+    القيم المقبولة من خانة في Odoo (بعد التوحيد)، من غير القيم الوهمية: خانة الموبايل ممكن فيها رقمين، وتاريخ
+    الميلاد 2000-01-01 قيمة افتراضية، والجواز ساعات "@" أو "000000".
+    """
+    text = str(raw or "").translate(_ARABIC_DIGITS)
+    if method == "mobile":
+        found = set()
+        for piece in re.split(r"[/,;|\\]|\s[-–]\s|\bor\b|\sو\s", text):  # الفواصل بين رقمين
+            digits = re.sub(r"\D", "", piece)
+            if 8 <= len(digits) <= 13:
+                found.add(digits)
+            elif len(digits) > 13:  # رقمين لازقين في بعض (22 أو 23 رقم)
+                for cut in range(10, 14):
+                    if 10 <= len(digits) - cut <= 13:
+                        found.update((digits[:cut], digits[cut:]))
+        return sorted({_normalize_answer("mobile", n) for n in found} - {""})
+    value = _normalize_answer(method, text)
+    if method == "birth_date":
+        return [value] if value and value not in _PLACEHOLDER_DATES else []
+    if len(value) < 5 or len(set(value)) < 3:  # جواز: قصير أو كله نفس الرقم = مش حقيقي
+        return []
+    return [value]
+
+
 def _verify_method(models, uid, student_id):
-    """أول معلومة موجودة في حساب الطالب من LINK_VERIFY_FIELDS: (اسم الحقل، القيمة بعد التوحيد) أو (None, '')"""
+    """أول معلومة موجودة فعلًا في حساب الطالب من LINK_VERIFY_FIELDS: (طريقة التأكيد، القيم المقبولة) أو (None, [])"""
     global _student_fields
     if _student_fields is None:  # أسماء حقول op.student (مرة واحدة لكل عملية)
         _student_fields = set(models.execute_kw(odoo_service.ODOO_DB, uid, odoo_service.ODOO_PASSWORD, "op.student",
                                                 "fields_get", [], {"attributes": ["type"]}))
     wanted = [f for f in LINK_VERIFY_FIELDS if f in _student_fields]
     if not wanted:
-        return None, ""
+        return None, []
     row = models.execute_kw(odoo_service.ODOO_DB, uid, odoo_service.ODOO_PASSWORD, "op.student", "read",
                             [[student_id]], {"fields": wanted})
     row = row[0] if row else {}
     for field in wanted:
         method = "mobile" if field == "mobile" else ("birth_date" if field == "birth_date" else "passport")
-        value = _normalize_answer(method, row.get(field) or "")
-        if value:
-            return method, value
-    return None, ""
+        values = _usable_answers(method, row.get(field))
+        if values:
+            return method, values
+    return None, []
 
 
 def _resolve_link_code(models, uid, typed):
@@ -1163,7 +1191,7 @@ def portal_link_start():
     except Exception as exc:
         logger.error("Portal link: Odoo lookup failed (%s)", type(exc).__name__)
         return _portal_json({"status": "error", "message": "unavailable"}, 503)
-    if not method:
+    if not method or not expected:
         logger.info("Portal link: no email or details on the student, wp user %s needs approval", claims["u"])
         return _portal_json({"status": "needs_approval", "code": student["code"], "reason": "no_details"})
     logger.info("Portal link: asking wp user %s for the student's %s", claims["u"], method)
