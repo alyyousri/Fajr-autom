@@ -6,6 +6,7 @@
 التشغيل من مجلد المشروع:
     python -m unittest discover -s tests -v
 """
+import base64
 import json
 import os
 import shutil
@@ -124,9 +125,10 @@ class WordPressAccountTests(unittest.TestCase):
 
     def test_portal_saves_the_code_found_by_email(self):
         out = self.portal_fetch((200, {"status": "ok", "student": {"code": "FM-2005-NCR-001634"},
-                                       "students": [{"code": "FM-2005-NCR-001634", "name": "Sara"}]}))
+                                       "students": [{"code": "FM-2005-NCR-001634", "name": "Sara", "branch": "ncr"}]}))
         self.assertEqual(out["meta"]["7"]["fajr_student_code"], "FM-2005-NCR-001634")
-        self.assertEqual(out["meta"]["7"]["fajr_students"], [{"code": "FM-2005-NCR-001634", "name": "Sara", "gender": ""}])
+        self.assertEqual(out["meta"]["7"]["fajr_students"],
+                         [{"code": "FM-2005-NCR-001634", "name": "Sara", "gender": "", "branch": "NCR"}])
 
     def test_portal_saves_nothing_when_not_linked_or_ambiguous(self):
         for response in ((404, {"status": "not_linked"}), (409, {"status": "ambiguous"}),
@@ -329,6 +331,24 @@ class WordPressAccountTests(unittest.TestCase):
         self.assertEqual(meta["after"], ["WRONG-1", ""])  # الكاش اتمسح عشان البوابة تتحدث
         self.assertEqual(meta["reset"], "")
 
+    def test_registration_files_are_read_from_the_uploads_folder_only(self):
+        snippet = os.path.join(ROOT, "wordpress", "wpcode-snippet.php")
+        with tempfile.TemporaryDirectory() as uploads:
+            os.makedirs(os.path.join(uploads, "fluentform"))
+            with open(os.path.join(uploads, "fluentform", "me.JPG"), "wb") as handle:
+                handle.write(b"photo-bytes")
+            with open(os.path.join(uploads, "..", "secret.txt"), "w") as handle:
+                handle.write("x")
+            out = self.run_php(
+                f"function wp_upload_dir() {{ return array('baseurl' => 'https://fajr.com/wp-content/uploads', 'basedir' => {uploads!r}); }}\n"
+                f"require {snippet!r};\n"
+                "$GLOBALS['meta']['files'] = fajr_registration_attachments(array(\n"
+                "  'personal_photo' => array('https://fajr.com/wp-content/uploads/fluentform/me.JPG'),\n"
+                "  'Passport_Copy' => array('https://evil.example/x.pdf', 'https://fajr.com/wp-content/uploads/../secret.txt')));\n")
+        files = out["meta"]["files"]
+        self.assertEqual([f["name"] for f in files], ["Personal photo.jpg"])
+        self.assertEqual(base64.b64decode(files[0]["data"]), b"photo-bytes")
+
     def test_chips_show_every_student_and_mark_the_active_one(self):
         snippet = os.path.join(ROOT, "wordpress", "portal-snippet.php")
         out = self.run_php(self.PORTAL_HELPERS + f"require {snippet!r};\n"
@@ -440,7 +460,7 @@ class WordPressAccountTests(unittest.TestCase):
         snippet = os.path.join(ROOT, "wordpress", "portal-snippet.php")
         return self.run_php(self.PORTAL_HELPERS
             + "$GLOBALS['logged_in'] = true;\n"
-            "$GLOBALS['meta'][7]['fajr_students'] = array(array('code' => 'A-1', 'name' => 'Sara', 'gender' => 'f'),"
+            "$GLOBALS['meta'][7]['fajr_students'] = array(array('code' => 'A-1', 'name' => 'Sara', 'gender' => 'f', 'branch' => 'ONL'),"
             " array('code' => 'B-2', 'name' => 'Omar', 'gender' => 'm'));\n"
             "$GLOBALS['meta'][7]['fajr_students_at'] = time();\n"
             f"require {snippet!r};\n$form = (object) array('id' => 4);\n" + body)["meta"]
@@ -460,9 +480,14 @@ class WordPressAccountTests(unittest.TestCase):
         meta = self.pay_for(
             "$GLOBALS['meta']['branch'] = $fajr_ff_render_branch(array('attributes' => array('name' => 'branch_1'),"
             " 'settings' => array('label' => 'Branch', 'advanced_options' => array())), $form);\n"
+            "$GLOBALS['meta']['branch2'] = $fajr_ff_render_branch(array('attributes' => array('name' => 'branch_2'),"
+            " 'settings' => array('label' => 'Branch')), $form);\n"
             "$GLOBALS['meta']['other'] = $fajr_ff_render_branch(array('attributes' => array('name' => 'country'),"
             " 'settings' => array('label' => 'Country')), $form);\n")
         self.assertEqual(meta["branch"]["settings"]["label"], "Branch for Sara")
+        self.assertEqual(meta["branch"]["attributes"]["value"], "ONL")  # فرعها في Odoo هو الاختيار الأول
+        self.assertIn("Your branch on record: Online", meta["branch"]["settings"]["help_message"])
+        self.assertNotIn("value", meta["branch2"]["attributes"])  # عمر مالوش فرع معروف: لازم يختار
         self.assertEqual([o["value"] for o in meta["branch"]["settings"]["advanced_options"]],
                          ["NCR", "HAY8", "DOK", "MAD", "ONL"])
         self.assertEqual(meta["other"]["settings"], {"label": "Country"})

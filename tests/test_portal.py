@@ -141,7 +141,7 @@ class PortalEndpointTests(WebhookTestCase):
         data = response.get_json()
         self.assertEqual(data["status"], "ok")
         self.assertEqual(data["student"], {"name": "Sara Ali", "code": "FM-2005-NCR-001634", "category": "Online Group",
-                                           "gender": "female"})
+                                           "gender": "female", "branch": data["student"]["branch"]})
         self.assertEqual(data["enrollments"], ENROLLMENTS)
         self.assertEqual(data["invoices"], INVOICES)
         self.assertEqual(data["upcoming_fees"], FEES)
@@ -316,12 +316,12 @@ class OdooPortalLookupTests(unittest.TestCase):
     def test_exact_case_insensitive_match_without_wildcards(self):
         self.models.execute_kw.return_value = [
             {"id": 7, "name": "Sara", "email": "Sara_Ali@Example.com", "category_id": [40, "Online Group"],
-             "gender": "f", O.STUDENT_CODE_FIELD: "FM-1"},
+             "gender": "f", "branch": [248, "فجر الحي الثامن"], O.STUDENT_CODE_FIELD: "FM-1"},
             {"id": 9, "name": "Other", "email": "saraxali@example.com", "category_id": False, O.STUDENT_CODE_FIELD: False},
         ]
         result = O.find_students_for_portal(" sara_ali@example.com ")
         self.assertEqual(result, [{"odoo_id": 7, "partner_id": None, "name": "Sara", "code": "FM-1", "category": "Online Group",
-                                   "email": "sara_ali@example.com", "gender": "female"}])
+                                   "email": "sara_ali@example.com", "gender": "female", "branch": "HAY8"}])
         domain = self.models.execute_kw.call_args[0][5][0]
         self.assertEqual(domain, [["email", "=ilike", "sara\\_ali@example.com"]])
 
@@ -338,6 +338,24 @@ class OdooPortalLookupTests(unittest.TestCase):
         self.assertEqual(args[5][0], [["type", "in", ["out_invoice", "out_refund"]], ["state", "=", "posted"],
                                       "|", ["company_id", "=", False], ["company_id", "in", [1, 2, 3, 8, 9]],
                                       "|", ["student_id", "=", 7], ["partner_id", "=", 70]])
+
+    def test_branch_of_the_student_from_odoo_or_the_code(self):
+        cases = {"[BR03] NCR": "NCR", "[BRO4] ONL": "ONL", "Dokki branch": "DOK", "[BR01] DOK": "DOK", "Maddi": "MAD",
+                 "[BR02] MAD": "MAD", "فجر الحي الثامن": "HAY8", "Something else": None}
+        for name, key in cases.items():
+            self.assertEqual(O.branch_key([1, name]), key, name)
+        self.assertIsNone(O.branch_key(False))
+        self.assertEqual(O._code_branch("MA-2026-[BRO4] ONL-037519"), "ONL")
+        self.assertEqual(O._code_branch("FM-2005-NCR-001634"), "NCR")
+        self.models.execute_kw.return_value = [{"id": 7, "name": "S", "email": "s@x.com", "category_id": False,
+                                                "branch": False, O.STUDENT_CODE_FIELD: "MA-2026-[BRO4] ONL-1"}]
+        self.assertEqual(O.find_students_for_portal("s@x.com")[0]["branch"], "ONL")  # من الكود
+        self.models.execute_kw.return_value = [{"id": 7, "name": "S", "email": "s@x.com", "category_id": False,
+                                                "branch": [4, "[BRO4] ONL"], O.STUDENT_CODE_FIELD: "FM-2026-NCR-037699"}]
+        self.assertEqual(O.find_students_for_portal("s@x.com")[0]["branch"], "NCR")  # الكود قبل فرع Odoo
+        self.models.execute_kw.return_value = [{"id": 7, "name": "S", "email": "s@x.com", "category_id": False,
+                                                "branch": [248, "فجر الحي الثامن"], O.STUDENT_CODE_FIELD: "X-1"}]
+        self.assertEqual(O.find_students_for_portal("s@x.com")[0]["branch"], "HAY8")  # الكود مافيهوش فرع: من Odoo
 
     def test_only_the_real_companies_show_in_the_portal(self):
         self.assertEqual(O.PORTAL_COMPANY_IDS, [1, 2, 3, 8, 9])  # مدينة نصر، الدقي، المعادي، أونلاين، الحي الثامن

@@ -217,6 +217,18 @@ class StudyModeTests(WebhookTestCase):
         self.assertIn("Hay El Thamen", mail)
         self.assertNotIn("Password", mail)
 
+    def test_onsite_from_abroad_goes_to_nasr_city_with_address_and_files(self):
+        photo = {"name": "Personal photo.jpg", "data": "aGVsbG8="}
+        response = self.send(study_mode="On-site", in_egypt="No, preliminary registration from my home country",
+                             nationality="NG", address={"street": "12 St", "city": "Cairo", "zip": "11765", "x": "ignored"},
+                             attachments=[photo, {"name": "evil.php", "data": "aGVsbG8="}, {"name": "a.png", "data": "!!"}])
+        self.assertEqual(response.get_json()["status"], "onsite")
+        student = self.odoo.call_args[0][0]
+        self.assertEqual(student["onsite_branch"], "NCR")
+        self.assertEqual(student["nationality"], "NG")
+        self.assertEqual(student["address"], {"street": "12 St", "city": "Cairo", "zip": "11765"})
+        self.assertEqual(student["attachments"], [photo])  # الامتداد الغلط والـ base64 البايظ اتشالوا
+
     def test_onsite_unknown_branch_is_skipped(self):
         response = self.send(study_mode="On-site", branch="ONL")
         self.assertEqual(response.get_json()["reason"], "onsite_branch_missing")
@@ -1031,6 +1043,32 @@ class OdooServiceTests(unittest.TestCase):
         with mock.patch.object(O, "find_student_by_email", return_value=None):
             bad = O.create_odoo_student({"first_name": "M", "email": "m@x.com", "gender": "f", "onsite_branch": "PARIS"})
         self.assertFalse(bad["success"])
+
+    def test_nationality_address_and_files_are_saved_on_the_new_student(self):
+        models = mock.Mock()
+        calls = []
+
+        def execute(db, uid, pw, model, method, args, kwargs=None):
+            calls.append((model, method, args))
+            if model == "res.country":
+                return [{"id": 65 if args[0][0][2] == "EG" else 157}]
+            if model == "res.country.state":
+                return []
+            if (model, method) == ("op.student", "create"):
+                return 65800
+            if (model, method) == ("op.student", "read"):
+                return [{O.STUDENT_CODE_FIELD: "FM-2026-NCR-1"}]
+            return 1
+        models.execute_kw.side_effect = execute
+        with mock.patch.object(O, "find_student_by_email", return_value=None), \
+                mock.patch.object(O, "_get_connection", return_value=(1, models)):
+            O.create_odoo_student({"first_name": "Amina", "email": "a@x.com", "gender": "Female", "onsite_branch": "NCR",
+                                   "nationality": "NG", "address": {"street": "12 St", "city": "Cairo", "state": "Giza"},
+                                   "attachments": [{"name": "Passport copy.pdf", "data": "aGVsbG8="}]})
+        vals = next(a[0][0] for m, meth, a in [(c[0], c[1], c[2:]) for c in calls] if (m, meth) == ("op.student", "create"))
+        self.assertEqual((vals["nationality"], vals["country_id"], vals["street"], vals["city"]), (157, 65, "12 St", "Cairo"))
+        attachment = next(c[2][0] for c in calls if c[0] == "ir.attachment")
+        self.assertEqual(attachment, {"name": "Passport copy.pdf", "datas": "aGVsbG8=", "res_model": "op.student", "res_id": 65800})
 
     def test_fault_summary_drops_the_student_row(self):
         import xmlrpc.client

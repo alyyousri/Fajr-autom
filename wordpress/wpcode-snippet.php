@@ -77,9 +77,14 @@ function fajr_field_map() {
         'birth_date'     => array('birth_date', 'date_of_birth', 'datetime_1'),
         // اسم حقل الجنس في فورم القبول (Name Attribute في Fluent Forms) هو input_radio
         'gender'         => array('gender', 'input_radio'),
-        'study_mode'     => array('study_mode', 'studyMode', 'study_type'),
-        // الفرع للأونسايت (Dropdown بالقيم NCR / HAY8 / DOK / MAD زي فورم الدفع)
-        'branch'         => array('branch', 'onsite_branch'),
+        // Study Mode في فورم القبول: Name Attribute = input_radio_1 (Online / On-site)
+        'study_mode'     => array('study_mode', 'studyMode', 'study_type', 'input_radio_1'),
+        // الفرع للأونسايت: Preferred Branch (Dropdown بالقيم NCR / HAY8 / DOK / MAD)، Name Attribute = dropdown
+        'branch'         => array('branch', 'onsite_branch', 'dropdown'),
+        // "Are you currently in Egypt...?" (للأونسايت): لو مش في مصر مفيش فرع، والطالب بيتسجل على مدينة نصر
+        'in_egypt'       => array('in_egypt', 'input_radio_2'),
+        // Nationality (Country list): كود الدولة زي EG
+        'nationality'    => array('nationality', 'country-list_1'),
         // موعد اختبار تحديد المستوى اللي الطالب اختاره من الكالندر (اختياري)
         // كالندر الحجز (Fluent Booking) في الفورم: Name Attribute = fcal_booking
         'placement_slot' => array('placement_slot', 'placement_date', 'exam_date', 'fcal_booking'),
@@ -143,6 +148,54 @@ function fajr_detect_gender($data) {
     return array(null, '');
 }
 
+// ملفات فورم القبول اللي بتتحفظ على الطالب في Odoo: Name Attribute => اسم المرفق
+if (!defined('FAJR_ATTACHMENT_FIELDS')) {
+    define('FAJR_ATTACHMENT_FIELDS', 'personal_photo:Personal photo,Passport_Copy:Passport copy');
+}
+if (!defined('FAJR_ATTACHMENT_MAX_BYTES')) {
+    define('FAJR_ATTACHMENT_MAX_BYTES', 8 * 1024 * 1024);
+}
+
+/**
+ * ملفات الفورم (رابط في الموقع) -> array of array(name, data base64). بنقرأ الملف من مجلد الرفع على السيرفر نفسه
+ * (مش بنحمّله من رابط)، وأي ملف أكبر من الحد أو برّه مجلد الرفع بيتساب ويتسجل في اللوج.
+ */
+function fajr_registration_attachments($formData) {
+    $files = array();
+    $uploads = function_exists('wp_upload_dir') ? wp_upload_dir() : array();
+    $baseurl = isset($uploads['baseurl']) ? preg_replace('#^https?:#', '', $uploads['baseurl']) : '';
+    $basedir = isset($uploads['basedir']) ? $uploads['basedir'] : '';
+    foreach (explode(',', (string) FAJR_ATTACHMENT_FIELDS) as $pair) {
+        list($field, $label) = array_pad(array_map('trim', explode(':', $pair, 2)), 2, '');
+        if ($field === '' || empty($formData[$field])) {
+            continue;
+        }
+        $urls = is_array($formData[$field]) ? $formData[$field] : array($formData[$field]);
+        foreach (array_slice(array_values(array_filter($urls, 'is_string')), 0, 2) as $i => $url) {
+            $path = preg_replace('#^https?:#', '', $url);
+            if ($baseurl === '' || strpos($path, $baseurl . '/') !== 0) {
+                fajr_log("Attachment {$field} skipped: not in the uploads folder");
+                continue;
+            }
+            $file = realpath($basedir . substr($path, strlen($baseurl)));
+            if (!$file || strpos($file, realpath($basedir)) !== 0 || !is_file($file)) {
+                fajr_log("Attachment {$field} skipped: file not found");
+                continue;
+            }
+            if (filesize($file) > FAJR_ATTACHMENT_MAX_BYTES) {
+                fajr_log("Attachment {$field} skipped: larger than " . round(FAJR_ATTACHMENT_MAX_BYTES / 1048576) . ' MB');
+                continue;
+            }
+            $ext = strtolower(pathinfo($file, PATHINFO_EXTENSION));
+            $files[] = array(
+                'name' => ($label !== '' ? $label : $field) . ($i ? ' ' . ($i + 1) : '') . ($ext !== '' ? '.' . $ext : ''),
+                'data' => base64_encode((string) file_get_contents($file)),
+            );
+        }
+    }
+    return $files;
+}
+
 function fajr_send_to_webhook($entryId, $formData, $form) {
 
     // نشتغل بس على فورم القبول. أي فورم تاني بيتسجل في اللوج بس (رقمه، بدون أي بيانات)
@@ -190,10 +243,21 @@ function fajr_send_to_webhook($entryId, $formData, $form) {
         }
     }
 
-    // أي حقل مطلوب ملقيناهوش في الفورم: بنسجل أسماؤهم + أسماء كل حقول الفورم (بدون قيم)
+    // العنوان (للأونسايت): حقل Address في Fluent Forms اسمه address_1
+    $address = isset($formData['address_1']) && is_array($formData['address_1']) ? $formData['address_1'] : array();
+    $payload['address'] = array();
+    foreach (array('address_line_1' => 'street', 'address_line_2' => 'street2', 'city' => 'city', 'state' => 'state', 'zip' => 'zip') as $from => $to) {
+        if (isset($address[$from]) && is_scalar($address[$from]) && trim((string) $address[$from]) !== '') {
+            $payload['address'][$to] = sanitize_text_field((string) $address[$from]);
+        }
+    }
+    // الصورة الشخصية وصورة الجواز (للأونسايت): بتتبعت كملفات وبتتحفظ مرفقات على الطالب في Odoo
+    $payload['attachments'] = fajr_registration_attachments($formData);
+
+    // أي حقل أساسي ملقيناهوش في الفورم: بنسجل أسماؤهم + أسماء كل حقول الفورم (بدون قيم)
     // عشان نعرف الاسم الصحيح ونضيفه في fajr_field_map()
     $missing = array();
-    foreach (array_keys(fajr_field_map()) as $target) {
+    foreach (array('first_name', 'last_name', 'email', 'mobile', 'birth_date', 'gender', 'study_mode') as $target) {
         if ($payload[$target] === '') {
             $missing[] = $target;
         }
@@ -203,11 +267,12 @@ function fajr_send_to_webhook($entryId, $formData, $form) {
     }
 
     // لوج بدون بيانات شخصية: أسماء الحقول اللي اتبعتت + إيميل مخفي جزئيًا
-    fajr_log('Sending: fields=' . implode(',', array_keys(array_filter($payload))) . ' email=' . fajr_mask_email($payload['email']));
+    fajr_log('Sending: fields=' . implode(',', array_keys(array_filter($payload))) . ' email=' . fajr_mask_email($payload['email'])
+        . ' files=' . count($payload['attachments']));
 
     // ===== الإرسال =====
     $response = wp_remote_post(FAJR_WEBHOOK_URL, array(
-        'timeout'     => 25, // ثواني - السيرفر بيكلم Odoo و Moodle و Brevo
+        'timeout'     => 40, // ثواني - السيرفر بيكلم Odoo و Moodle و Brevo، وممكن معاه ملفات
         'headers'     => array(
             'Content-Type'    => 'application/json',
             'X-Webhook-Token' => FAJR_WEBHOOK_SECRET,

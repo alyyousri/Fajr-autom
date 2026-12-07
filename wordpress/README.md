@@ -58,13 +58,16 @@ define('FAJR_WEBHOOK_SECRET', 'the-same-value-as-WEBHOOK_SECRET');
 
 The snippet uses the `wp-config.php` value when it exists, so the snippet text can stay identical everywhere.
 
-## On-site registration (since 2026-12-06)
-The admission form has a *Dropdown* with Name Attribute `branch`, shown when study mode is On-site, with the
-values `NCR`, `HAY8`, `DOK`, `MAD` (labels as you like). For an On-site submission the service creates the student
-**in Odoo only**, in that branch (`ODOO_ONSITE_BRANCH_IDS`, default `NCR=1,HAY8=248,DOK=189,MAD=190`), so the code
-follows the branch (`MA-2026-NCR-…`, `…-فجر الحي الثامن-…`, `…-Dokki branch-…`, `…-Maddi-…`). Category and price
-list stay empty for the staff to set. The student gets a short welcome email with the code (no Moodle account).
-On-site without a valid branch is skipped and logged (handled by hand as before).
+## On-site registration (since 2026-12-06; form fields since plugin 1.3.1)
+Admission form (id 5) fields used: Study Mode `input_radio_1` (Online / On-site), *Are you currently in Egypt…*
+`input_radio_2`, Preferred Branch `dropdown` (`NCR`, `HAY8`, `DOK`, `MAD`), Nationality `country-list_1`, Address
+`address_1`, Personal Photo `personal_photo`, Passport Copy `Passport_Copy`.
+- On-site: the student is created **in Odoo only** in the chosen branch (`ODOO_ONSITE_BRANCH_IDS`, default
+  `NCR=1,HAY8=248,DOK=189,MAD=190`); the code follows the branch. Registering from home country (no branch shown):
+  Nasr City. Category and price list stay empty for the staff. Welcome email with the code; no Moodle account.
+- Saved on the student: nationality (Online too), address with country Egypt, and the photo and passport copy as
+  **attachments** (read from the uploads folder on the server, 8 MB max each, `FAJR_ATTACHMENT_FIELDS`).
+- On-site without a valid branch (and not from abroad) is skipped and logged, handled by hand as before.
 
 ## Fields sent
 `first_name`, `last_name`, `arabic_name`, `mobile`, `email`, `birth_date`, `gender`,
@@ -224,6 +227,8 @@ In Fluent Forms (form 4):
    *show if `pay_for` contains `1`* (… `2`, …). Their labels become "Amount for <name>".
 3. Five *Dropdown* fields named `branch_1` … `branch_5`, each with the same condition as its `amount_N`. Options
    can be anything: the plugin fills them (Nasr City, Hay El Thamen, Dokki, Maadi, Online) and requires a choice.
+   Since plugin 1.3.2 the branch in the student's code (else the branch in Odoo) is pre-selected with the note
+   "Your branch on record: …"; the payer can change it.
 4. The online fee field (`custom-payment-amount_1`): calculation = 2.5 % of `amount_1 + … + amount_5`.
 5. Name and email: not needed after login. Name: a *Hidden* field with the value `{user.display_name}`. Email: keep a
    real *Email* field (Payment Settings require one) with *Default Value* `{user.user_email}` and *Container Class*

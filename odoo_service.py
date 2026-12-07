@@ -317,11 +317,13 @@ def create_odoo_student(form_data):
             student_vals["branch"] = ODOO_BRANCH_ID
 
         uid, models = _get_connection()
+        student_vals.update(_extra_student_vals(models, uid, form_data))
         student_id = models.execute_kw(
             ODOO_DB, uid, ODOO_PASSWORD,
             "op.student", "create",
             [student_vals],
         )
+        _attach_files(models, uid, student_id, form_data.get("attachments"))
 
         # كود الطالب بيتحدد تلقائي بواسطة الـ sequence في Odoo وقت الـ create
         # فبنعمل read تاني بعد الإنشاء عشان نجيبه
@@ -355,6 +357,57 @@ def create_odoo_student(form_data):
         return {"success": False, "error": str(e), "retryable": _is_transient_error(e)}
 
 
+def _country_id(models, uid, value):
+    """الدولة من كود (EG) أو اسم (Egypt)"""
+    value = str(value or "").strip()
+    if not value:
+        return False
+    domain = [["code", "=", value.upper()]] if len(value) == 2 else [["name", "=ilike", value]]
+    rows = models.execute_kw(ODOO_DB, uid, ODOO_PASSWORD, "res.country", "search_read", [domain], {"fields": ["id"], "limit": 1})
+    return rows[0]["id"] if rows else False
+
+
+def _extra_student_vals(models, uid, form_data):
+    """الجنسية والعنوان من فورم القبول. أي مشكلة هنا مابتوقفش التسجيل"""
+    vals = {}
+    try:
+        nationality = _country_id(models, uid, form_data.get("nationality"))
+        if nationality:
+            vals["nationality"] = nationality
+        address = form_data.get("address") or {}
+        for key in ("street", "street2", "city", "zip"):
+            if address.get(key):
+                vals[key] = str(address[key])[:120]
+        if form_data.get("onsite_branch") and address:
+            egypt = _country_id(models, uid, "EG")
+            if egypt:
+                vals["country_id"] = egypt
+                if address.get("state"):
+                    states = models.execute_kw(ODOO_DB, uid, ODOO_PASSWORD, "res.country.state", "search_read",
+                                               [[["country_id", "=", egypt], ["name", "=ilike", str(address["state"]).strip()]]],
+                                               {"fields": ["id"], "limit": 1})
+                    if states:
+                        vals["state_id"] = states[0]["id"]
+                    elif not vals.get("city"):
+                        vals["city"] = str(address["state"])[:120]
+    except Exception as exc:
+        logger.warning("Odoo: nationality/address not set (%s)", type(exc).__name__)
+    return vals
+
+
+def _attach_files(models, uid, student_id, attachments):
+    """الصورة الشخصية وصورة الجواز مرفقات على الطالب (ir.attachment). فشل مرفق مايوقفش التسجيل"""
+    for item in attachments or []:
+        try:
+            models.execute_kw(ODOO_DB, uid, ODOO_PASSWORD, "ir.attachment", "create", [{
+                "name": item["name"], "datas": item["data"], "res_model": "op.student", "res_id": student_id,
+            }])
+        except Exception as exc:
+            logger.warning("Odoo: attachment not saved on student %s (%s)", student_id, type(exc).__name__)
+    if attachments:
+        logger.info("Odoo: %d attachment(s) saved on student %s", len(attachments), student_id)
+
+
 # ===== بوابة الطالب (قراءة فقط) =====
 def _ilike_exact(value):
     """=ilike من غير wildcards: بنهرّب % و _ و \\ عشان الإيميل مايطابقش إيميلات تانية"""
@@ -368,6 +421,31 @@ def _m2o_name(value):
 
 def _money(value):
     return round(float(value), 2) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
+# فرع الطالب الحالي في Odoo (op.student.branch = حساب تحليلي) -> كود الفرع اللي فورم الدفع والمدفوعات بيفهموه.
+# أسماء الفروع في Odoo مش موحدة ("[BR03] NCR"، "Dokki branch"، "Maddi"، "فجر الحي الثامن"...)، فبندور على علامات.
+_BRANCH_MARKS = (
+    ("HAY8", ("الحي الثامن", "HAY", "8TH")),
+    ("ONL", ("BRO4", "ONL")),
+    ("DOK", ("BR01", "DOK")),
+    ("MAD", ("BR02", "MAD")),
+    ("NCR", ("BR03", "NCR", "مدينة نصر", "NASR")),
+)
+
+
+def branch_key(value):
+    """'[BRO4] ONL' -> 'ONL'، 'فجر الحي الثامن' -> 'HAY8'، مش معروف -> None"""
+    text = _m2o_name(value).upper() if isinstance(value, (list, tuple)) else str(value or "").upper()
+    for key, marks in _BRANCH_MARKS:
+        if any(mark.upper() in text for mark in marks):
+            return key
+    return None
+
+
+def _code_branch(code):
+    """الفرع من كود الطالب: 'MA-2026-[BRO4] ONL-037519' -> 'ONL'، 'FM-2005-NCR-001634' -> 'NCR'"""
+    return branch_key(code)
 
 
 def find_students_for_portal(email, code=None):
@@ -389,7 +467,7 @@ def find_students_for_portal(email, code=None):
         ODOO_DB, uid, ODOO_PASSWORD,
         "op.student", "search_read",
         [domain],
-        {"fields": ["id", "name", "email", "category_id", "partner_id", "gender", STUDENT_CODE_FIELD], "limit": 10},
+        {"fields": ["id", "name", "email", "category_id", "partner_id", "gender", "branch", STUDENT_CODE_FIELD], "limit": 10},
     )
     students = []
     for row in rows:
@@ -410,6 +488,9 @@ def find_students_for_portal(email, code=None):
             "email": row_email,
             # m/f في op.student -> male/female (للصورة الرمزية في البوابة)
             "gender": {"m": "male", "f": "female"}.get(row.get("gender")),
+            # الفرع اللي في كود الطالب (الاختيار الأول في فورم الدفع، قرار صاحب المشروع 2026-12-07)،
+            # وإلا فرعه في Odoo لو الكود مافيهوش فرع واضح
+            "branch": _code_branch(row.get(STUDENT_CODE_FIELD)) or branch_key(row.get("branch")),
         })
     return students
 
