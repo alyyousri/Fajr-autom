@@ -27,7 +27,7 @@ from odoo_service import (
 import odoo_service
 import payments_service
 from payments_service import PaymentInputError, PaymentRecordError, parse_payment, record_payment
-from portal_tokens import create_link_challenge, open_link_challenge, otp_matches, verify_portal_token
+from portal_tokens import answer_matches, create_link_challenge, open_link_challenge, verify_portal_token
 from reset_tokens import create_token, verify_token
 
 load_dotenv()
@@ -1010,7 +1010,11 @@ def portal_me():
 # ربط طالب تاني بالحساب (ولي أمر لطفل بإيميل مختلف) بكود تأكيد على إيميل الطالب في Odoo
 # =====================================================================
 LINK_COOLDOWN_SECONDS = _int_env("LINK_COOLDOWN_SECONDS", "120")  # أقل فترة بين كودين لنفس الطالب
-LINK_MAX_TRIES = 5                                                  # محاولات إدخال الكود لكل تحدي
+LINK_MAX_TRIES = _int_env("LINK_MAX_TRIES", "3")                    # محاولات لكل تحدي، ولكل طالب في 24 ساعة
+# معلومات من حساب الطالب في Odoo للتأكيد لو مالوش إيميل (أو إيميله غلط)، بالترتيب. اللي مش موجود في Odoo بيتساب.
+# الطالب بيكتب القيمة، والنظام مابيعرضهاش. الجنسية مش منهم (سهل تخمينها).
+LINK_VERIFY_FIELDS = [f.strip() for f in os.getenv("LINK_VERIFY_FIELDS", "mobile,birth_date,passport_no,passport,passport_number").split(",")
+                      if f.strip()]
 _link_lock = threading.Lock()
 _last_link_otp = {}    # كود الطالب -> وقت آخر إرسال
 _link_attempts = {}    # nonce التحدي -> عدد المحاولات الغلط
@@ -1037,6 +1041,73 @@ def _link_otp_body(otp, account_email):
     </div>"""
 
 
+_link_failures = {}  # كود الطالب -> أوقات المحاولات الغلط (آخر 24 ساعة)
+_student_fields = None
+_ARABIC_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
+
+
+def _normalize_answer(method, value):
+    """توحيد الإجابة والقيمة اللي في Odoo بنفس الطريقة قبل المقارنة"""
+    text = str(value or "").translate(_ARABIC_DIGITS).strip()
+    if method in ("email", "otp"):
+        return re.sub(r"\D", "", text)
+    if method == "mobile":
+        digits = re.sub(r"\D", "", text)
+        return digits[-9:] if len(digits) >= 7 else ""  # من غير كود الدولة والصفر الأول
+    if method == "birth_date":
+        return odoo_service._normalize_date(text) or ""
+    return re.sub(r"[^0-9A-Za-z]", "", text).upper()
+
+
+def _verify_method(models, uid, student_id):
+    """أول معلومة موجودة في حساب الطالب من LINK_VERIFY_FIELDS: (اسم الحقل، القيمة بعد التوحيد) أو (None, '')"""
+    global _student_fields
+    if _student_fields is None:  # أسماء حقول op.student (مرة واحدة لكل عملية)
+        _student_fields = set(models.execute_kw(odoo_service.ODOO_DB, uid, odoo_service.ODOO_PASSWORD, "op.student",
+                                                "fields_get", [], {"attributes": ["type"]}))
+    wanted = [f for f in LINK_VERIFY_FIELDS if f in _student_fields]
+    if not wanted:
+        return None, ""
+    row = models.execute_kw(odoo_service.ODOO_DB, uid, odoo_service.ODOO_PASSWORD, "op.student", "read",
+                            [[student_id]], {"fields": wanted})
+    row = row[0] if row else {}
+    for field in wanted:
+        method = "mobile" if field == "mobile" else ("birth_date" if field == "birth_date" else "passport")
+        value = _normalize_answer(method, row.get(field) or "")
+        if value:
+            return method, value
+    return None, ""
+
+
+def _resolve_link_code(models, uid, typed):
+    """كود الطالب الكامل، أو المسلسل بس (الأرقام اللي في آخر الكود، زي 37699 أو 037699). بيرجع صفوف op.student"""
+    serial = re.sub(r"\s+", "", typed).translate(_ARABIC_DIGITS)
+    if re.fullmatch(r"\d{3,8}", serial):
+        rows = models.execute_kw(odoo_service.ODOO_DB, uid, odoo_service.ODOO_PASSWORD, "op.student", "search_read",
+                                 [[[odoo_service.STUDENT_CODE_FIELD, "ilike", serial.lstrip("0") or "0"]]],
+                                 {"fields": ["id", odoo_service.STUDENT_CODE_FIELD], "limit": 50})
+        matches = []
+        for row in rows:
+            tail = re.search(r"(\d+)\s*$", row.get(odoo_service.STUDENT_CODE_FIELD) or "")
+            if tail and int(tail.group(1)) == int(serial):
+                matches.append(row)
+        return matches
+    return payments_service._find_students_by_code(models, uid, typed)
+
+
+def _link_locked(code, now):
+    """3 محاولات غلط لنفس الطالب في 24 ساعة = لازم موافقة الإدارة"""
+    with _link_lock:
+        recent = [t for t in _link_failures.get(code, []) if now - t < 86400]
+        _link_failures[code] = recent
+        return len(recent) >= LINK_MAX_TRIES
+
+
+def _link_failed(code, now):
+    with _link_lock:
+        _link_failures.setdefault(code, []).append(now)
+
+
 @app.route("/portal/link/start", methods=["POST"])
 def portal_link_start():
     """
@@ -1048,11 +1119,12 @@ def portal_link_start():
         return error
     data = request.get_json(silent=True) or {}
     typed = re.sub(r"\s+", " ", _s(data.get("code")))[:80]
+    mode = "other" if _s(data.get("mode")) == "other" else "email"  # other = الإيميل مش متاح: نتأكد بمعلومة تانية
     if len(typed) < 3:
         return _portal_json({"status": "error", "message": "bad_code"}, 400)
     try:
         uid, models = odoo_service._get_connection()
-        rows = payments_service._find_students_by_code(models, uid, typed)
+        rows = _resolve_link_code(models, uid, typed)
         matches = find_students_for_portal("", code=rows[0][odoo_service.STUDENT_CODE_FIELD]) if len(rows) == 1 else []
     except Exception as exc:
         logger.error("Portal link: Odoo lookup failed (%s)", type(exc).__name__)
@@ -1062,25 +1134,43 @@ def portal_link_start():
     student = matches[0]
     if student["email"] and student["email"] == claims["e"]:
         return _portal_json({"status": "already", "code": student["code"]})  # نفس الإيميل: ظاهر أصلًا
-    if not EMAIL_RE.match(student["email"] or ""):
-        return _portal_json({"status": "no_email"}, 422)
-
     now = time.time()
-    with _link_lock:
-        if now - _last_link_otp.get(student["code"], 0) < LINK_COOLDOWN_SECONDS:
-            return _portal_json({"status": "cooldown"}, 429)
-        _last_link_otp[student["code"]] = now
-        for key in [k for k, t in _last_link_otp.items() if now - t > 3600]:
-            del _last_link_otp[key]
-    otp = f"{secrets.randbelow(1_000_000):06d}"
-    if not send_email(student["email"], student["name"], "Your Fajr Student Portal verification code",
-                      _link_otp_body(otp, claims["e"]), team_copy=False):
-        return _portal_json({"status": "error", "message": "email_failed"}, 502)
-    logger.info("Portal link: code sent to %s for wp user %s", _mask_email(student["email"]), claims["u"])
+    if _link_locked(student["code"], now):
+        logger.info("Portal link: student locked after wrong tries, wp user %s needs approval", claims["u"])
+        return _portal_json({"status": "needs_approval", "code": student["code"], "reason": "locked"})
+
+    if mode == "email" and EMAIL_RE.match(student["email"] or ""):
+        with _link_lock:
+            if now - _last_link_otp.get(student["code"], 0) < LINK_COOLDOWN_SECONDS:
+                return _portal_json({"status": "cooldown"}, 429)
+            _last_link_otp[student["code"]] = now
+            for key in [k for k, t in _last_link_otp.items() if now - t > 3600]:
+                del _last_link_otp[key]
+        otp = f"{secrets.randbelow(1_000_000):06d}"
+        if not send_email(student["email"], student["name"], "Your Fajr Student Portal verification code",
+                          _link_otp_body(otp, claims["e"]), team_copy=False):
+            return _portal_json({"status": "error", "message": "email_failed"}, 502)
+        logger.info("Portal link: code sent to %s for wp user %s", _mask_email(student["email"]), claims["u"])
+        return _portal_json({
+            "status": "sent",
+            "challenge": create_link_challenge(PORTAL_SECRET, student["code"], claims["u"], otp),
+            "email_hint": _mask_email(student["email"]),
+        })
+
+    # مالوش إيميل صالح (أو الإيميل مش متاح): معلومة من حسابه في Odoo يكتبها، وإلا موافقة الإدارة
+    try:
+        method, expected = _verify_method(models, uid, student["odoo_id"])
+    except Exception as exc:
+        logger.error("Portal link: Odoo lookup failed (%s)", type(exc).__name__)
+        return _portal_json({"status": "error", "message": "unavailable"}, 503)
+    if not method:
+        logger.info("Portal link: no email or details on the student, wp user %s needs approval", claims["u"])
+        return _portal_json({"status": "needs_approval", "code": student["code"], "reason": "no_details"})
+    logger.info("Portal link: asking wp user %s for the student's %s", claims["u"], method)
     return _portal_json({
-        "status": "sent",
-        "challenge": create_link_challenge(PORTAL_SECRET, student["code"], claims["u"], otp),
-        "email_hint": _mask_email(student["email"]),
+        "status": "verify",
+        "method": method,
+        "challenge": create_link_challenge(PORTAL_SECRET, student["code"], claims["u"], expected, method=method),
     })
 
 
@@ -1097,9 +1187,16 @@ def portal_link_confirm():
     with _link_lock:
         if _link_attempts.get(payload["n"], 0) >= LINK_MAX_TRIES:
             return _portal_json({"status": "too_many_tries"}, 429)
-        if not otp_matches(PORTAL_SECRET, payload, data.get("otp")):
+        method = payload.get("m", "email")
+        answer = _normalize_answer(method, data.get("otp"))
+        if not answer_matches(PORTAL_SECRET, payload, answer):
             _link_attempts[payload["n"]] = _link_attempts.get(payload["n"], 0) + 1
-            return _portal_json({"status": "wrong_code", "tries_left": LINK_MAX_TRIES - _link_attempts[payload["n"]]}, 400)
+            if method != "email":
+                _link_failures.setdefault(payload["c"], []).append(time.time())
+            left = LINK_MAX_TRIES - _link_attempts[payload["n"]]
+            if left <= 0:
+                return _portal_json({"status": "too_many_tries", "method": method}, 429)
+            return _portal_json({"status": "wrong_code", "tries_left": left, "method": method}, 400)
         _link_attempts[payload["n"]] = LINK_MAX_TRIES  # التحدي مايتستخدمش تاني
     logger.info("Portal link: wp user %s linked a student", claims["u"])
     return _portal_json({"status": "linked", "code": payload["c"]})

@@ -18,6 +18,7 @@ from test_webhook import A, WebhookTestCase  # noqa: E402  (بيضبط البي�
 import portal_tokens as P  # noqa: E402
 
 SECRET = "portal-secret-0123456789abcdefghijklmnop"
+RESOLVE = A._resolve_link_code  # الأصلية (الاختبارات التانية بتستبدلها)
 PARENT = "parent@example.com"
 CHILD = {"odoo_id": 9, "partner_id": 90, "name": "Laila", "code": "MA-2026-[BRO4] ONL-037526",
          "category": "Online", "gender": "female", "email": "laila@example.com"}
@@ -32,7 +33,7 @@ class PortalLinkTests(WebhookTestCase):
         patches = [
             mock.patch.object(A, "PORTAL_SECRET", SECRET),
             mock.patch.object(A.odoo_service, "_get_connection", return_value=(1, object())),
-            mock.patch.object(A.payments_service, "_find_students_by_code", lambda models, uid, code: list(self.rows)),
+            mock.patch.object(A, "_resolve_link_code", lambda models, uid, code: list(self.rows)),
             mock.patch.object(A, "find_students_for_portal", lambda email, code=None: [dict(self.child)] if code else []),
             mock.patch.object(A, "send_email", self.fake_send),
         ]
@@ -41,6 +42,7 @@ class PortalLinkTests(WebhookTestCase):
             self.addCleanup(patcher.stop)
         A._last_link_otp.clear()
         A._link_attempts.clear()
+        A._link_failures.clear()
 
     def fake_send(self, to_email, to_name, subject, body, team_copy=True):
         self.emails.append((to_email, body, team_copy))
@@ -80,9 +82,10 @@ class PortalLinkTests(WebhookTestCase):
         challenge = self.start().get_json()["challenge"]
         otp = self.otp_from_email()
         wrong = "000000" if otp != "000000" else "111111"
-        for left in range(4, -1, -1):
+        for left in (2, 1):  # 3 محاولات بس
             data = self.confirm(challenge, wrong).get_json()
             self.assertEqual((data["status"], data["tries_left"]), ("wrong_code", left))
+        self.assertEqual(self.confirm(challenge, wrong).get_json()["status"], "too_many_tries")
         self.assertEqual(self.confirm(challenge, otp).get_json()["status"], "too_many_tries")
 
     def test_challenge_is_bound_to_the_wordpress_user_and_expires(self):
@@ -106,8 +109,49 @@ class PortalLinkTests(WebhookTestCase):
         self.assertEqual(self.start().status_code, 404)
         self.rows = [{"id": 9, A.odoo_service.STUDENT_CODE_FIELD: CHILD["code"]}]
         self.child["email"] = ""
-        self.assertEqual(self.start().get_json()["status"], "no_email")
+        with mock.patch.object(A, "_verify_method", return_value=(None, "")):
+            data = self.start().get_json()
+        # مالوش إيميل ولا أي معلومة: طلب للإدارة، والاسم مابيرجعش
+        self.assertEqual(data, {"status": "needs_approval", "code": CHILD["code"], "reason": "no_details"})
         self.assertEqual(self.emails, [])
+
+    def test_without_email_the_student_types_a_detail_from_odoo(self):
+        self.child["email"] = ""
+        with mock.patch.object(A, "_verify_method", return_value=("mobile", A._normalize_answer("mobile", "+20 100 123 4567"))):
+            data = self.start().get_json()
+        self.assertEqual((data["status"], data["method"]), ("verify", "mobile"))
+        self.assertNotIn("1234567", str(data))  # الرقم نفسه مش ظاهر
+        self.assertNotIn("Laila", str(data))    # ولا الاسم
+        self.assertEqual(self.confirm(data["challenge"], "0100 999 9999").get_json()["status"], "wrong_code")
+        self.assertEqual(self.confirm(data["challenge"], "01001234567").get_json(), {"status": "linked", "code": CHILD["code"]})
+
+    def test_wrong_email_can_be_skipped_and_three_wrong_details_lock_the_student(self):
+        with mock.patch.object(A, "_verify_method", return_value=("birth_date", "2010-05-20")):
+            data = self.client.post("/portal/link/start", json={"code": "037526", "mode": "other"},
+                                    headers=self.headers()).get_json()
+            self.assertEqual((data["status"], data["method"]), ("verify", "birth_date"))  # من غير إيميل
+            self.assertEqual(self.emails, [])
+            for _ in range(3):
+                self.confirm(data["challenge"], "01/01/2000")
+            again = self.client.post("/portal/link/start", json={"code": "037526", "mode": "other"},
+                                     headers=self.headers()).get_json()
+        self.assertEqual((again["status"], again["reason"]), ("needs_approval", "locked"))
+
+    def test_serial_alone_finds_the_student(self):
+        field = A.odoo_service.STUDENT_CODE_FIELD
+        models = mock.Mock()
+        models.execute_kw.return_value = [{"id": 1, field: "FM-2026-NCR-037699"}, {"id": 2, field: "MA-2026-NCR-137699"},
+                                          {"id": 3, field: "MA-2026-Maddi-0376990"}]
+        self.assertEqual([r["id"] for r in RESOLVE(models, 1, " 37699 ")], [1])
+        self.assertEqual([r["id"] for r in RESOLVE(models, 1, "٠٣٧٦٩٩")], [1])  # أرقام عربية
+        self.assertEqual(models.execute_kw.call_args[0][5][0], [[field, "ilike", "37699"]])
+
+    def test_answers_are_normalized(self):
+        self.assertEqual(A._normalize_answer("mobile", "+201001234567"), A._normalize_answer("mobile", "01001234567"))
+        self.assertEqual(A._normalize_answer("mobile", "٠١٠٠١٢٣٤٥٦٧"), "001234567"[-9:] if False else A._normalize_answer("mobile", "01001234567"))
+        self.assertEqual(A._normalize_answer("birth_date", "20/05/2010"), "2010-05-20")
+        self.assertEqual(A._normalize_answer("passport", " a12 345-6 "), "A123456")
+        self.assertEqual(A._normalize_answer("mobile", "123"), "")
 
     def test_same_email_needs_no_code(self):
         data = self.start(email="laila@example.com").get_json()

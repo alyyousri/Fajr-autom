@@ -185,11 +185,19 @@ fee form's student checkbox, also explain what to do. All texts are in `fajr_por
 
 ## Several students per account (parents) and linking by confirmation code
 
-**Removing a wrong link (since plugin 1.2.2):** Users → edit the account → section *Fajr Student Portal*: tick
-*Remove* next to a code added with a confirmation code, or *Forget it and reload the students* to clear the saved
-code; then *Update User*. Students whose Odoo email is the account's email always show: fix the email in Odoo.
-The account's saved code is no longer sent to the service, so a student stops showing as soon as their email is
-corrected in Odoo (before, the saved code kept them linked).
+**Adding a student (since plugin 1.3.0):** the student number alone (the digits at the end of the code, e.g. `037699`)
+or the full code. Confirmation, 3 tries each, nothing from the student's file is ever shown:
+1. The student has an email in Odoo: a 6-digit code to that email. *I cannot open this email* switches to step 2.
+2. Otherwise: the payer types a detail from the student's file (`LINK_VERIFY_FIELDS`, default mobile, then date of
+   birth, then passport number, whichever is filled). 3 wrong answers for a student in 24 h = step 3.
+3. Nothing to check: the payer types the student's full name and sends a request for the team.
+
+**Fajr Portal dashboard** (admin menu, graduation-cap icon, users who can edit users):
+- *Link requests*: approve or reject; the account is emailed either way. New requests are emailed to
+  `FAJR_LINK_REQUESTS_EMAIL` (default: the site admin email); the menu shows how many are waiting.
+- *Accounts*: search an account email or a student code, see the students shown, remove a code added by
+  confirmation or approval, or forget the saved code. Students whose Odoo email is the account's email always show:
+  fix the email in Odoo. The saved code is not sent to the service, so a corrected Odoo email unlinks the student.
 
 - All students on the account's email (e.g. siblings) are shown as **capsules** at the top of the portal; the active
   one is filled in, the others are links (`?fajr_student=<code>`).

@@ -95,10 +95,14 @@ def _otp_hash(secret, nonce, otp):
     return _b64(hmac.new(_link_key(secret), f"{nonce}:{otp}".encode("utf-8"), hashlib.sha256).digest())
 
 
-def create_link_challenge(secret, student_code, wp_user_id, otp, ttl_seconds=900, now=None, nonce=None):
+def create_link_challenge(secret, student_code, wp_user_id, otp, ttl_seconds=900, now=None, nonce=None, method="email"):
+    """
+    تحدي ربط طالب موقّع. method: email (كود من 6 أرقام اتبعت للإيميل) أو معلومة من حساب الطالب في Odoo
+    (mobile / birth_date / passport...): otp هنا القيمة الصحيحة بعد التوحيد، ومتخزنة كـ hash بس (ووردبريس مايشوفهاش).
+    """
     nonce = nonce or _b64(os.urandom(12))
     payload = {"c": str(student_code), "u": int(wp_user_id), "x": int((time.time() if now is None else now) + ttl_seconds),
-               "n": nonce, "h": _otp_hash(secret, nonce, str(otp))}
+               "n": nonce, "h": _otp_hash(secret, nonce, str(otp)), "m": str(method)}
     body = _b64(json.dumps(payload, separators=(",", ":")).encode("utf-8"))
     signature = _b64(hmac.new(_link_key(secret), body.encode("ascii"), hashlib.sha256).digest())
     return f"{body}.{signature}"
@@ -119,6 +123,13 @@ def open_link_challenge(secret, challenge, wp_user_id, now=None):
         return payload
     except Exception:
         return None
+
+
+def answer_matches(secret, payload, answer):
+    """الإجابة (بعد التوحيد بنفس طريقة القيمة الصحيحة) مطابقة للي في التحدي؟"""
+    answer = str(answer or "")
+    return bool(answer) and hmac.compare_digest(_otp_hash(secret, payload["n"], answer).encode("ascii"),
+                                                str(payload.get("h", "")).encode("ascii"))
 
 
 def otp_matches(secret, payload, otp):
