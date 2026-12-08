@@ -118,6 +118,15 @@ class FluentFormsPaymentTests(unittest.TestCase):
                            "fajr_ff_send_payment(812);")
         self.assertEqual(out["posts"][0]["allocations"], [{"student_code": "C-1", "amount": 153.75, "note": "", "branch": ""}])
 
+    def test_form_9_student_id_field_is_sent(self):
+        out = self.run_php("$GLOBALS['wpdb']->sub->form_id = 9;"
+                           "$GLOBALS['wpdb']->sub->response = json_encode(array('student' => ' 037526 ', 'custom-payment-amount' => '150',"
+                           " 'custom-payment-amount_1' => '3.75'));"
+                           "fajr_ff_send_payment(812);")
+        self.assertEqual(out["posts"][0]["allocations"],
+                         [{"student_code": "037526", "amount": 150, "note": "", "branch": ""}])
+        self.assertEqual(out["posts"][0]["fee"], 3.75)
+
     def test_single_student_form_sends_its_branch(self):
         out = self.run_php("$GLOBALS['wpdb']->sub->response = json_encode(array('student_code' => 'C-1', 'branch_1' => 'hay8'));"
                            "fajr_ff_send_payment(812);")

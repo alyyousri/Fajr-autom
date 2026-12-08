@@ -177,7 +177,7 @@ function fajr_pay_send_order($order_id) {
 // =====================================================================
 // أرقام فورمات الدفع (بفاصلة) وأسماء الحقول (Name Attribute في Fluent Forms)
 if (!defined('FAJR_FF_PAYMENT_FORM_IDS')) {
-    define('FAJR_FF_PAYMENT_FORM_IDS', '4');
+    define('FAJR_FF_PAYMENT_FORM_IDS', '4,9'); // 4 = للحسابات (بعد الدخول)، 9 = الطالب بيكتب كوده بنفسه
 }
 if (!defined('FAJR_FF_FEES_FIELD')) {
     define('FAJR_FF_FEES_FIELD', 'custom-payment-amount');      // Studying Fees
@@ -269,8 +269,15 @@ function fajr_ff_payload($submission) {
     }
     if (!$allocations) {
         $fees = fajr_ff_amount(isset($data[FAJR_FF_FEES_FIELD]) ? $data[FAJR_FF_FEES_FIELD] : '');
+        // خانة الكود: student_code (فورم 4) أو student (فورم 9، "Student ID")
+        $typed = '';
+        foreach (array(FAJR_STUDENT_CODE_FIELD, 'student') as $field) {
+            if ($typed === '' && isset($data[$field]) && is_scalar($data[$field])) {
+                $typed = (string) $data[$field];
+            }
+        }
         $allocations[] = array(
-            'student_code' => fajr_pay_clean_code(isset($data[FAJR_STUDENT_CODE_FIELD]) ? $data[FAJR_STUDENT_CODE_FIELD] : ''),
+            'student_code' => fajr_pay_clean_code($typed),
             'amount'       => $fees > 0 ? $fees : round($total - $online, 2),
             'note'         => $course,
             'branch'       => fajr_ff_single_branch($data),

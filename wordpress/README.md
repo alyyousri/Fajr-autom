@@ -246,6 +246,11 @@ On submission the selected students' codes, amounts and branches are stored in t
 Branch → company/journal mapping: `BRANCHES` in `payments_service.py` (environment overrides `PAYMENT_COMPANY_*`,
 `PAYMENT_JOURNAL_*`).
 
+## Payment form 9 (student types the code, no login)
+Since plugin 1.3.3 payments from form **9** are recorded too (`FAJR_FF_PAYMENT_FORM_IDS` = `4,9`): the code is read
+from its *Student ID* field (`student`); the serial alone (e.g. `037699`) is enough. The form has no branch field,
+so the branch in the student's code is used (warning `branch_from_code` for the accountant).
+
 ## Payment page requires login
 
 Since plugin 1.2.1 the form's direct Fluent Forms links (*Share → Landing Page*, `?ff_landing=4`, and
