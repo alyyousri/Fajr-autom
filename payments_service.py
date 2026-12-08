@@ -504,20 +504,67 @@ class _Money:
             cache[company_id] = rates[0]["rate"] if rates and rates[0].get("rate") else None
         return cache[company_id]
 
-    def line(self, company_id, amount, debit):
-        """قيم سطر القيد: debit/credit بعملة الشركة، و amount_currency لو العملة مختلفة"""
+    def currency(self, name):
+        rows = _call(self.models, self.uid, "res.currency", "search_read", [[["name", "=", name]]], {"fields": ["id"], "limit": 1})
+        if not rows:
+            raise PaymentRecordError("currency_not_in_odoo")
+        return rows[0]["id"]
+
+    def line(self, company_id, amount, debit, currency_id=None):
+        """قيم سطر القيد: debit/credit بعملة الشركة، و amount_currency لو العملة مختلفة (افتراضيًا عملة الدفع)"""
+        currency_id = currency_id or self.currency_id
         company_currency = self.company_currency(company_id)
         vals = {"debit": 0.0, "credit": 0.0}
-        if company_currency == self.currency_id:
+        if company_currency == currency_id:
             local = round(amount, 2)
         else:
-            foreign = self._rate(self.currency_id, company_id)
+            foreign = self._rate(currency_id, company_id)
             if not foreign:
                 raise PaymentRecordError("no_currency_rate")
             local = round(amount * (self._rate(company_currency, company_id) or 1.0) / foreign, 2)
-            vals.update({"currency_id": self.currency_id, "amount_currency": amount if debit else -amount})
+            vals.update({"currency_id": currency_id, "amount_currency": amount if debit else -amount})
         vals["debit" if debit else "credit"] = local
         return vals
+
+
+# صافي الدفعة الفعلي في Stripe (بعد رسومه) -> دفتر Stripe يطابق المنصة، والفرق مصروف على المركز
+STRIPE_API_KEY = os.getenv("STRIPE_API_KEY", "").strip()           # مفتاح قراءة بس (Restricted key)
+FEE_DIFF_ACCOUNT = os.getenv("PAYMENT_FEE_ACCOUNT", "50602").strip() or "50602"  # مصروفات بنكيه - on line transfer
+_ZERO_DECIMAL = {"BIF", "CLP", "DJF", "GNF", "JPY", "KMF", "KRW", "MGA", "PYG", "RWF", "UGX", "VND", "VUV", "XAF", "XOF", "XPF"}
+
+
+def stripe_net(gateway_ref):
+    """
+    (الصافي، العملة) من Stripe للدفعة دي، بعملة رصيد Stripe (balance transaction). None لو مفيش مفتاح أو Stripe
+    مارد، وساعتها القيد بيتسجل بالمبلغ الكامل زي الأول ومعاه تنبيه للمحاسب.
+    """
+    ref = str(gateway_ref or "").strip()
+    if not STRIPE_API_KEY or not re.match(r"^(pi|ch)_[A-Za-z0-9]+$", ref):
+        return None
+    import requests
+    try:
+        if ref.startswith("pi_"):
+            url = f"https://api.stripe.com/v1/payment_intents/{ref}"
+            params = {"expand[]": "latest_charge.balance_transaction"}
+        else:
+            url = f"https://api.stripe.com/v1/charges/{ref}"
+            params = {"expand[]": "balance_transaction"}
+        response = requests.get(url, params=params, auth=(STRIPE_API_KEY, ""), timeout=10)
+        if response.status_code != 200:
+            logger.warning("Payments: Stripe lookup failed (HTTP %s)", response.status_code)
+            return None
+        data = response.json()
+        charge = data.get("latest_charge") if ref.startswith("pi_") else data
+        bt = charge.get("balance_transaction") if isinstance(charge, dict) else None
+        if not isinstance(bt, dict) or not isinstance(bt.get("net"), int):
+            logger.warning("Payments: Stripe has no balance transaction for this payment yet")
+            return None
+        currency = str(bt.get("currency") or "").upper()
+        net = bt["net"] if currency in _ZERO_DECIMAL else bt["net"] / 100
+        return round(net, 2), currency
+    except Exception as exc:
+        logger.warning("Payments: Stripe lookup failed (%s)", type(exc).__name__)
+        return None
 
 
 def _entry(models, uid, journal_id, company_id, date, ref, lines):
@@ -596,10 +643,28 @@ def record_credit(payment):
     for allocation, partner_id, code, plan in resolved:
         credit_lines.append(dict(money.line(home, allocation["amount"], False), account_id=transit,
                                  partner_id=partner_id, name=describe(code, plan, allocation)))
-    debit = dict(money.line(home, paid, True), account_id=stripe_account, name=f"{payment['origin']} Stripe")
-    debit["debit"] = round(sum(l["credit"] for l in credit_lines), 2)  # التقريب مايكسرش توازن القيد
+    credited = round(sum(l["credit"] for l in credit_lines), 2)
+    net = stripe_net(payment["gateway_ref"])
+    if net:
+        # الصافي اللي نزل Stripe فعلًا (بعملة رصيد Stripe)، والفرق عن مبلغ الطلاب على حساب رسوم التحويل
+        debit = dict(money.line(home, net[0], True, currency_id=money.currency(net[1])), account_id=stripe_account,
+                     name=f"{payment['origin']} Stripe (net)")
+        diff = round(credited - debit["debit"], 2)
+        lines = [debit] + credit_lines
+        if abs(diff) >= 0.01:
+            fee_line = {"account_id": _account_id(models, uid, FEE_DIFF_ACCOUNT, home), "name": f"{payment['origin']} Stripe fee difference",
+                        "debit": diff if diff > 0 else 0.0, "credit": -diff if diff < 0 else 0.0}
+            if net[1] == payment["currency"] and "currency_id" in debit:  # نفس العملة: الفرق بالدولار كمان (150 - 148 = 2)
+                fee_line.update({"currency_id": debit["currency_id"], "amount_currency": round(paid - net[0], 2)})
+            lines.append(fee_line)
+    else:
+        if STRIPE_API_KEY:
+            warnings.append("stripe_net_unavailable")
+        debit = dict(money.line(home, paid, True), account_id=stripe_account, name=f"{payment['origin']} Stripe")
+        debit["debit"] = credited  # التقريب مايكسرش توازن القيد
+        lines = [debit] + credit_lines
     move_ids, created = [], 0
-    move_id, new = _entry(models, uid, STRIPE_JOURNAL_ID, home, payment["paid_at"], ref, [debit] + credit_lines)
+    move_id, new = _entry(models, uid, STRIPE_JOURNAL_ID, home, payment["paid_at"], ref, lines)
     move_ids.append(move_id)
     created += new
 

@@ -202,6 +202,12 @@ the rest is still shown. Up to 50 records per section.
 5. Refunds in WooCommerce/Stripe: credit note in Odoo or by hand (now: by hand).
 6. WooCommerce checkout type (classic vs block) on the live site.
 
+## Stripe net amount (2026-12-08, owner)
+- The 2.5 % surcharge rarely equals Stripe's real fee (150 $ paid -> 148 $ net). Entry 1 now debits Stripe with the
+  net from Stripe's balance transaction (restricted read key on Render), credits each student their full amount, and
+  puts the difference on 50602 in the same entry. Replaces the month-end adjustment. Stripe balance is in USD.
+- Tried on stage_db with a simulated 148 $ net: balanced entry, 2 $ on 50602.
+
 ## Adding a student by number, without email (2026-12-07, owner)
 - 79 % of students registered since 2025 have no valid email (4,718 of 5,970). Among them the confirmation detail is
   the mobile number for 97 % (475 fields hold two numbers: either is accepted), the date of birth for 2 %, and 39

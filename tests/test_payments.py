@@ -218,7 +218,7 @@ CREDIT = {
                     {"student_code": "MA-2026-[BRO4] ONL-037526", "amount": 150, "note": "", "branch": "HAY8"}],
 }
 EGP, USD = 74, 2
-ACCOUNTS = {(1, "10502"): 2698, (1, "10607"): 1607, (1, "10603"): 1603, (9, "10601"): 9601, (2, "10601"): 2601}
+ACCOUNTS = {(1, "50602"): 5602, (1, "10502"): 2698, (1, "10607"): 1607, (1, "10603"): 1603, (9, "10601"): 9601, (2, "10601"): 2601}
 
 
 class CreditOdoo(FakeOdoo):
@@ -301,6 +301,34 @@ class RecordCreditTests(unittest.TestCase):
         self.assertEqual(result["move_ids"], [m["id"] for m in self.odoo.moves])
         self.assertEqual((result["warnings"], result["already_recorded"], result["invoice_id"]), ([], False, None))
         self.assertEqual(self.odoo.created_of("account.payment"), [])
+
+    def test_stripe_net_goes_to_the_stripe_journal_and_the_difference_to_fees(self):
+        with mock.patch.object(PS, "stripe_net", return_value=(296.0, "USD")):  # 300 للطلاب، الصافي 296
+            self.record()
+        stripe = self.odoo.moves[0]
+        self.assertEqual(self.lines(stripe), [(3171, None, 14800.0, 0.0, 296.0), (2698, 70, 0.0, 7500.0, -150),
+                                              (2698, 80, 0.0, 7500.0, -150), (5602, None, 200.0, 0.0, 4.0)])
+        self.assertEqual(sum(l[2] for l in self.lines(stripe)), sum(l[3] for l in self.lines(stripe)))  # متوازن
+        # حساب الطالب بياخد مبلغه كامل في القيود اللي بعد كده
+        self.assertEqual(self.lines(self.odoo.moves[1])[0][2], 7500.0)
+
+    def test_without_stripe_the_full_amount_is_recorded_with_a_warning(self):
+        with mock.patch.object(PS, "STRIPE_API_KEY", "rk_test"), mock.patch.object(PS, "stripe_net", return_value=None):
+            result = self.record()
+        self.assertEqual(self.lines(self.odoo.moves[0])[0][2], 15000.0)
+        self.assertIn("stripe_net_unavailable", result["warnings"])
+
+    def test_stripe_net_reads_the_balance_transaction(self):
+        reply = mock.Mock(status_code=200)
+        reply.json.return_value = {"latest_charge": {"balance_transaction": {"net": 14800, "fee": 575, "currency": "usd"}}}
+        with mock.patch.object(PS, "STRIPE_API_KEY", "rk_test"), mock.patch("requests.get", return_value=reply) as get:
+            self.assertEqual(PS.stripe_net("pi_3Abc"), (148.0, "USD"))
+        self.assertEqual(get.call_args[0][0], "https://api.stripe.com/v1/payment_intents/pi_3Abc")
+        self.assertEqual(get.call_args[1]["auth"], ("rk_test", ""))
+        with mock.patch.object(PS, "STRIPE_API_KEY", ""):
+            self.assertIsNone(PS.stripe_net("pi_3Abc"))  # من غير مفتاح: زي الأول
+        with mock.patch.object(PS, "STRIPE_API_KEY", "rk_test"):
+            self.assertIsNone(PS.stripe_net("../evil"))
 
     def test_repeat_creates_nothing(self):
         first = self.record()
