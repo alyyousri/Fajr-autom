@@ -221,8 +221,10 @@ used for it). The service records the accountant's own entries as **drafts** (si
 The 2.5 % online fee is **not** recorded (Stripe deducts it; it never reaches the bank).
 Since 2026-12-08 entry 1 debits Stripe with the **net amount Stripe actually received** (read from Stripe with a
 read-only key `STRIPE_API_KEY` on Render), so the Stripe journal matches the platform; the student still gets the
-full amount, and the difference goes to `50602 مصروفات بنكيه - on line transfer` (`PAYMENT_FEE_ACCOUNT`) in the same
-entry (a credit if Stripe took less). Stripe not reachable: the full amount, with the warning `stripe_net_unavailable`.
+full amount. The difference is split between the students in proportion to their amounts, and each share is borne
+by the student's branch on `50602 مصروفات بنكيه - on line transfer` (`PAYMENT_FEE_ACCOUNT`) in the branch company:
+Nasr City transfers only the net to the branch, and the branch entry completes the student's full amount (a credit
+if Stripe took less). Stripe not reachable: the full amount, with the warning `stripe_net_unavailable`.
 
 In Fluent Forms (form 4):
 1. Checkbox field, *Name Attribute* `pay_for`, options with **values** `1`, `2`, `3`, `4`, `5` (any labels: the

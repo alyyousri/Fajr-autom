@@ -218,7 +218,7 @@ CREDIT = {
                     {"student_code": "MA-2026-[BRO4] ONL-037526", "amount": 150, "note": "", "branch": "HAY8"}],
 }
 EGP, USD = 74, 2
-ACCOUNTS = {(1, "50602"): 5602, (1, "10502"): 2698, (1, "10607"): 1607, (1, "10603"): 1603, (9, "10601"): 9601, (2, "10601"): 2601}
+ACCOUNTS = {(1, "50602"): 5602, (9, "50602"): 9602, (1, "10502"): 2698, (1, "10607"): 1607, (1, "10603"): 1603, (9, "10601"): 9601, (2, "10601"): 2601}
 
 
 class CreditOdoo(FakeOdoo):
@@ -302,15 +302,27 @@ class RecordCreditTests(unittest.TestCase):
         self.assertEqual((result["warnings"], result["already_recorded"], result["invoice_id"]), ([], False, None))
         self.assertEqual(self.odoo.created_of("account.payment"), [])
 
-    def test_stripe_net_goes_to_the_stripe_journal_and_the_difference_to_fees(self):
-        with mock.patch.object(PS, "stripe_net", return_value=(296.0, "USD")):  # 300 للطلاب، الصافي 296
+    def test_stripe_fee_difference_is_borne_by_each_students_branch(self):
+        # طالبين 150 + 150 دولار، Stripe نزّل 296: فرق 4 دولار، 2 على مدينة نصر و 2 على الحي الثامن (الدولار = 50)
+        with mock.patch.object(PS, "stripe_net", return_value=(296.0, "USD")):
             self.record()
-        stripe = self.odoo.moves[0]
-        self.assertEqual(self.lines(stripe), [(3171, None, 14800.0, 0.0, 296.0), (2698, 70, 0.0, 7500.0, -150),
-                                              (2698, 80, 0.0, 7500.0, -150), (5602, None, 200.0, 0.0, 4.0)])
-        self.assertEqual(sum(l[2] for l in self.lines(stripe)), sum(l[3] for l in self.lines(stripe)))  # متوازن
-        # حساب الطالب بياخد مبلغه كامل في القيود اللي بعد كده
-        self.assertEqual(self.lines(self.odoo.moves[1])[0][2], 7500.0)
+        stripe, ncr, hay_home, hay_branch = self.odoo.moves
+        self.assertEqual(self.lines(stripe), [(3171, None, 14800.0, 0.0, 296.0), (2698, 70, 0.0, 7400.0, -148.0),
+                                              (2698, 80, 0.0, 7400.0, -148.0)])
+        # طالب مدينة نصر: الصافي من الوسيط + الفرق على 50602 في مدينة نصر = مبلغه كامل
+        self.assertEqual(self.lines(ncr), [(2698, 70, 7400.0, 0.0, 148.0), (5602, 70, 100.0, 0.0, 2.0),
+                                           (10001, 70, 0.0, 7500.0, -150)])
+        # الحي الثامن: مدينة نصر بتحوّل الصافي بس، والفرع بيتحمل الفرق على 50602 عنده
+        self.assertEqual(self.lines(hay_home), [(2698, 80, 7400.0, 0.0, 148.0), (1607, 80, 0.0, 7400.0, -148.0)])
+        self.assertEqual(self.lines(hay_branch), [(9601, 80, 7400.0, 0.0, 148.0), (9602, 80, 100.0, 0.0, 2.0),
+                                                  (10009, 80, 0.0, 7500.0, -150)])
+        for move in self.odoo.moves:
+            self.assertAlmostEqual(sum(l[2] for l in self.lines(move)), sum(l[3] for l in self.lines(move)))
+
+    def test_stripe_took_less_gives_the_branch_a_small_gain(self):
+        with mock.patch.object(PS, "stripe_net", return_value=(301.0, "USD")):  # الصافي أكبر من مبلغ الطلاب
+            self.record()
+        self.assertIn((9602, 80, 0.0, 25.0, -0.5), self.lines(self.odoo.moves[3]))
 
     def test_without_stripe_the_full_amount_is_recorded_with_a_warning(self):
         with mock.patch.object(PS, "STRIPE_API_KEY", "rk_test"), mock.patch.object(PS, "stripe_net", return_value=None):

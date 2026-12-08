@@ -637,56 +637,87 @@ def record_credit(payment):
         text = f"{code} - {plan['label']}" if plan else f"{code} - الفرع غير محدد"
         return f"{text} - {allocation['note']}" if allocation["note"] else text
 
-    # ---- 1) Stripe -> وسيط للتحويلات (قيد واحد للدفعة كلها) ----
-    ref = f"{payment['origin']} Stripe {payment['gateway_ref']}".strip()
-    credit_lines = []
-    for allocation, partner_id, code, plan in resolved:
-        credit_lines.append(dict(money.line(home, allocation["amount"], False), account_id=transit,
-                                 partner_id=partner_id, name=describe(code, plan, allocation)))
-    credited = round(sum(l["credit"] for l in credit_lines), 2)
+    # ---- فرق رسوم Stripe: نصيب كل طالب بنسبة مبلغه، وبيتحمله فرعه (قرار صاحب المشروع 2026-12-08) ----
+    # الصافي اللي نزل Stripe فعلًا (بعملة رصيد Stripe). مدينة نصر بتحوّل للفرع الصافي بس، والفرع بيتحمل الفرق على
+    # 50602 عنده، والطالب بياخد مبلغه كامل. من غير Stripe: الفرق صفر (زي الأول).
     net = stripe_net(payment["gateway_ref"])
+    shares = [0.0] * len(resolved)
     if net:
-        # الصافي اللي نزل Stripe فعلًا (بعملة رصيد Stripe)، والفرق عن مبلغ الطلاب على حساب رسوم التحويل
+        net_in_payment = net[0]
+        if net[1] != payment["currency"]:
+            rate_net = money._rate(money.currency(net[1]), home)
+            rate_pay = money._rate(money.currency_id, home)
+            if not rate_net or not rate_pay:
+                raise PaymentRecordError("no_currency_rate")
+            net_in_payment = round(net[0] * rate_pay / rate_net, 2)
+        diff = round(paid - net_in_payment, 2)
+        for i, (allocation, _p, _c, _plan) in enumerate(resolved):
+            shares[i] = round(diff * allocation["amount"] / paid, 2) if paid else 0.0
+        shares[-1] = round(diff - sum(shares[:-1]), 2)  # التقريب على آخر طالب
+    elif STRIPE_API_KEY:
+        warnings.append("stripe_net_unavailable")
+
+    def fee_lines(company_id, amount, share, name, partner_id, credit_account, net_account):
+        """مدين net_account بالصافي + مدين 50602 بالنصيب / دائن credit_account بالمبلغ كامل (متوازن بعملة الشركة)"""
+        full = dict(money.line(company_id, amount, False), account_id=credit_account, partner_id=partner_id, name=name)
+        part = dict(money.line(company_id, round(amount - share, 2), True), account_id=net_account, partner_id=partner_id, name=name)
+        lines = [part, full]
+        rest = round(full["credit"] - part["debit"], 2)
+        if abs(rest) >= 0.01:
+            fee = {"account_id": _account_id(models, uid, FEE_DIFF_ACCOUNT, company_id), "partner_id": partner_id,
+                   "name": f"{name} - Stripe fee difference", "debit": max(rest, 0.0), "credit": max(-rest, 0.0)}
+            if "currency_id" in full:
+                fee.update({"currency_id": full["currency_id"], "amount_currency": share})
+            lines.insert(1, fee)
+        return lines
+
+    # ---- 1) Stripe -> وسيط للتحويلات: الصافي لكل طالب (الطالب من غير فرع: كامل، والفرق على مدينة نصر) ----
+    ref = f"{payment['origin']} Stripe {payment['gateway_ref']}".strip()
+    lines = []
+    for i, (allocation, partner_id, code, plan) in enumerate(resolved):
+        name = describe(code, plan, allocation)
+        if plan:
+            lines.append(dict(money.line(home, round(allocation["amount"] - shares[i], 2), False), account_id=transit,
+                              partner_id=partner_id, name=name))
+        else:
+            full = dict(money.line(home, allocation["amount"], False), account_id=transit, partner_id=partner_id, name=name)
+            lines.append(full)
+            if abs(shares[i]) >= 0.01:
+                fee = dict(money.line(home, abs(shares[i]), shares[i] > 0), account_id=_account_id(models, uid, FEE_DIFF_ACCOUNT, home),
+                           name=f"{name} - Stripe fee difference")
+                lines.append(fee)
+    credited = round(sum(l["credit"] - l["debit"] for l in lines), 2)
+    if net:
         debit = dict(money.line(home, net[0], True, currency_id=money.currency(net[1])), account_id=stripe_account,
                      name=f"{payment['origin']} Stripe (net)")
-        diff = round(credited - debit["debit"], 2)
-        lines = [debit] + credit_lines
-        if abs(diff) >= 0.01:
-            fee_line = {"account_id": _account_id(models, uid, FEE_DIFF_ACCOUNT, home), "name": f"{payment['origin']} Stripe fee difference",
-                        "debit": diff if diff > 0 else 0.0, "credit": -diff if diff < 0 else 0.0}
-            if net[1] == payment["currency"] and "currency_id" in debit:  # نفس العملة: الفرق بالدولار كمان (150 - 148 = 2)
-                fee_line.update({"currency_id": debit["currency_id"], "amount_currency": round(paid - net[0], 2)})
-            lines.append(fee_line)
     else:
-        if STRIPE_API_KEY:
-            warnings.append("stripe_net_unavailable")
         debit = dict(money.line(home, paid, True), account_id=stripe_account, name=f"{payment['origin']} Stripe")
-        debit["debit"] = credited  # التقريب مايكسرش توازن القيد
-        lines = [debit] + credit_lines
+    debit["debit"] = credited  # التقريب مايكسرش توازن القيد
     move_ids, created = [], 0
-    move_id, new = _entry(models, uid, STRIPE_JOURNAL_ID, home, payment["paid_at"], ref, lines)
+    move_id, new = _entry(models, uid, STRIPE_JOURNAL_ID, home, payment["paid_at"], ref, [debit] + lines)
     move_ids.append(move_id)
     created += new
 
-    # ---- 2 و 3) لكل طالب: للفرع ثم لحساب الطالب في الفرع ----
-    for allocation, partner_id, code, plan in resolved:
+    # ---- 2 و 3) لكل طالب: الصافي للفرع، والفرع بيكمّل للطالب مبلغه والفرق على 50602 عنده ----
+    for i, (allocation, partner_id, code, plan) in enumerate(resolved):
         if not plan:
             continue
-        amount, name = allocation["amount"], describe(code, plan, allocation)
+        amount, share, name = allocation["amount"], shares[i], describe(code, plan, allocation)
+        net_amount = round(amount - share, 2)
         step_ref = f"{payment['origin']} {code} {plan['label']}"
         journal_id, target = plan["step2"]
-        move_id, new = _entry(models, uid, journal_id, home, payment["paid_at"], step_ref, [
-            dict(money.line(home, amount, True), account_id=transit, partner_id=partner_id, name=name),
-            dict(money.line(home, amount, False), account_id=target, partner_id=partner_id, name=name),
-        ])
+        if "step3" in plan:
+            step2 = [dict(money.line(home, net_amount, True), account_id=transit, partner_id=partner_id, name=name),
+                     dict(money.line(home, net_amount, False), account_id=target, partner_id=partner_id, name=name)]
+        else:  # طالب مدينة نصر: الفرق على مدينة نصر نفسها
+            step2 = fee_lines(home, amount, share, name, partner_id, target, transit)
+        move_id, new = _entry(models, uid, journal_id, home, payment["paid_at"], step_ref, step2)
         move_ids.append(move_id)
         created += new
         if "step3" in plan:
             journal_id, company_id, home_account, receivable = plan["step3"]
-            move_id, new = _entry(models, uid, journal_id, company_id, payment["paid_at"], step_ref, [
-                dict(money.line(company_id, amount, True), account_id=home_account, partner_id=partner_id, name=name),
-                dict(money.line(company_id, amount, False), account_id=receivable, partner_id=partner_id, name=name),
-            ])
+            move_id, new = _entry(models, uid, journal_id, company_id, payment["paid_at"], step_ref,
+                                  fee_lines(company_id, amount, share, name, partner_id, receivable, home_account))
             move_ids.append(move_id)
             created += new
     return {"invoice_id": None, "payment_id": move_ids[0], "payment_ids": move_ids, "move_ids": move_ids,
