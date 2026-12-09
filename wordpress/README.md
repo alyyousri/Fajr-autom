@@ -164,6 +164,9 @@ one-colour silhouette (navy on light): short hair for boys, shoulder-length hair
   to *Study history*.
 - Grades: Odoo grades are mostly between 100 and 200 (not out of 100), so they are shown as plain numbers. Set the
   maximum to show `155.5 / 200`: `define('FAJR_PORTAL_GRADE_MAX', 200);`.
+- **Service requests** (plugin 1.4.0): a button next to *Pay fees*, with the same document icon as the portal video.
+  Until a link is set it shows *Coming soon* and opens nothing. To activate it:
+  `define('FAJR_SERVICES_URL', 'https://fajr.com/…');`.
 
 ## "Student Portal" button and login
 
@@ -245,6 +248,11 @@ In Fluent Forms (form 4):
 On submission the selected students' codes, amounts and branches are stored in the entry (`fajr_allocations`).
 Branch → company/journal mapping: `BRANCHES` in `payments_service.py` (environment overrides `PAYMENT_COMPANY_*`,
 `PAYMENT_JOURNAL_*`).
+
+## Payment form 9 (student types the code, no login)
+Since plugin 1.4.0 payments from form **9** are recorded too (`FAJR_FF_PAYMENT_FORM_IDS` = `4,9`): the code is read
+from its *Student ID* field (`student`); the serial alone (e.g. `037699`) is enough. The form has no branch field,
+so the branch in the student's code is used (warning `branch_from_code` for the accountant).
 
 ## Payment page requires login
 

@@ -164,10 +164,17 @@ class RecordPaymentTests(unittest.TestCase):
             self.assertEqual(invoice["student_id"], 7, typed)
 
     def test_a_different_serial_or_prefix_is_not_matched(self):
-        for typed in ("FM-2005-NCR-001635", "MA-2005-NCR-001634", "001634"):
+        for typed in ("FM-2005-NCR-001635", "MA-2005-NCR-001634", "001635"):
             with self.assertRaises(PS.PaymentRecordError, msg=typed):
                 self.record(student_code=typed)
         self.assertEqual(self.odoo.created, [])
+
+    def test_the_serial_alone_finds_the_student(self):
+        models = mock.Mock()
+        models.execute_kw.return_value = [{"id": 7, O.STUDENT_CODE_FIELD: "FM-2005-NCR-001634"},
+                                          {"id": 8, O.STUDENT_CODE_FIELD: "FM-2005-NCR-0016340"}]
+        self.assertEqual([r["id"] for r in PS._find_students_by_code(models, 1, " 001634 ")], [7])
+        self.assertEqual(models.execute_kw.call_args[0][5][0], [[O.STUDENT_CODE_FIELD, "ilike", "1634"]])
 
     def test_shared_student_code_is_rejected(self):
         self.odoo.students = self.odoo.students * 2
@@ -356,9 +363,19 @@ class RecordCreditTests(unittest.TestCase):
         self.assertEqual(self.lines(stripe), [(3171, None, 150.0, 0.0, None), (2698, 70, 0.0, 150.0, None)])
         self.assertNotIn("currency_id", stripe["line_ids"][0][2])
 
+    def test_form_without_a_branch_uses_the_branch_in_the_code(self):
+        self.odoo.journals[36] = {"id": 36, "company_id": [8, "ONL"]}
+        ACCOUNTS.update({(1, "10604"): 1604, (8, "10601"): 8601})
+        allocation = dict(CREDIT["allocations"][1], branch="")  # فورم 9: مفيش خانة فرع، والكود [BRO4] ONL
+        result = self.record(total=150, fee=0, allocations=[allocation])
+        self.assertEqual(len(self.odoo.moves), 3)
+        self.assertEqual(self.odoo.moves[2]["journal_id"], 36)  # دفتر Fajr Online
+        self.assertEqual(result["warnings"], ["branch_from_code:MA-2026-[BRO4] ONL-037526"])
+
     def test_without_a_branch_only_the_stripe_entry_is_made(self):
         allocation = dict(CREDIT["allocations"][1], branch="")
-        result = self.record(total=150, fee=0, allocations=[allocation])
+        with mock.patch.object(O, "branch_key", return_value=None):  # كود مافيهوش فرع معروف
+            result = self.record(total=150, fee=0, allocations=[allocation])
         self.assertEqual(len(self.odoo.moves), 1)
         self.assertEqual(result["warnings"], ["no_branch:MA-2026-[BRO4] ONL-037526"])
         self.assertIn("الفرع غير محدد", self.odoo.moves[0]["line_ids"][1][2]["name"])

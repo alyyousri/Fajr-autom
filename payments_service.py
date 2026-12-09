@@ -288,6 +288,13 @@ def _find_students_by_code(models, uid, code):
     الكود (مسلسل الطالب) ونقارن بعد شيل المسافات وتوحيد الحروف. أي رقم مختلف = مش هو. أكتر من طالب = مرفوض (ambiguous).
     """
     fields = {"fields": ["id", "partner_id", "branch", odoo.STUDENT_CODE_FIELD], "limit": 2}
+    digits = re.sub(r"\s+", "", str(code or "")).translate(str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789"))
+    if re.fullmatch(r"\d{3,8}", digits):
+        # المسلسل بس (زي 037699): الطالب اللي آخر رقم في كوده بيساويه
+        rows = _call(models, uid, "op.student", "search_read",
+                     [[[odoo.STUDENT_CODE_FIELD, "ilike", digits.lstrip("0") or "0"]]], {"fields": fields["fields"], "limit": 50})
+        matches = [r for r in rows if (m := re.search(r"(\d+)\s*$", r.get(odoo.STUDENT_CODE_FIELD) or "")) and int(m.group(1)) == int(digits)]
+        return matches[:2]
     students = _call(models, uid, "op.student", "search_read", [[[odoo.STUDENT_CODE_FIELD, "=", code]]], fields)
     if students:
         return students
@@ -611,6 +618,11 @@ def record_credit(payment):
             raise PaymentRecordError("student_has_no_partner")
         code = students[0].get(odoo.STUDENT_CODE_FIELD) or allocation["student_code"]
         branch = allocation.get("branch") or ""
+        if not branch:
+            # فورم مافيهاش خانة فرع (زي فورم 9): الفرع اللي في كود الطالب، والمحاسب يراجع
+            branch = odoo.branch_key(code) or ""
+            if branch:
+                warnings.append(f"branch_from_code:{code}")
         plan = None
         if branch:
             label, company_id, branch_account, journal_id = BRANCHES[branch]
