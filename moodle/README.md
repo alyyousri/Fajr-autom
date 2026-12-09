@@ -9,12 +9,12 @@ Each plugin folder is laid out as it sits on the Moodle server (`theme/fajr`, `b
 | Path | Contents | Version here |
 |---|---|---|
 | `design/` | Design mockups for the student site in Fajr's identity: login, student dashboard, course page (copied from the artifact «نماذج تصميم موقع الطلاب (Moodle) بهوية فجر») | — |
-| `plugins/theme/fajr/` | Fajr theme (login page, colours, logos) | 1.1 (2026112801) |
+| `plugins/theme/fajr/` | Fajr theme (login page, colours, logos, the team's lesson buttons) | 1.2 (2026120900) |
 | `plugins/blocks/fajrnextclass/` | «Next live class» card on the dashboard and course page; teacher card | 1.1 (2026112900) |
 | `plugins/admin/tool/fajrschedule/` | Live class schedule tool: tabs, weekly pattern, CSV, per-group copies, move a class, students into groups, edit/delete, «Members» button | 1.5 (2026112901) |
 | `INSTALL_AR.md` | Arabic install guide, sections 1–12 | — |
 
-These are the last versions from the chat (block 1.1, tool 1.5, theme 1.1). When the chat or a session produces a newer ZIP, replace the folder and update this table.
+These are the last versions from the chat (block 1.1, tool 1.5); theme 1.2 adds the lesson buttons. When the chat or a session produces a newer ZIP, replace the folder and update this table.
 
 ## Design
 - Headings Tajawal, body Poppins, navy `#16213E`, red `#C8162D`, pill buttons, 16px cards: the look of the fajr.com home page.
