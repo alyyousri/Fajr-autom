@@ -38,5 +38,7 @@ $string['kickernext'] = 'حصتك المباشرة القادمة';
 $string['kickersoon'] = 'تبدأ قريبًا';
 $string['pluginname'] = 'الحصة القادمة';
 $string['startsin'] = 'تبدأ بعد {$a}';
+$string['teachermaxclasses'] = 'عدد الحصص المعروضة للمعلّم';
+$string['teachermaxclasses_desc'] = 'كم حصة تعرضها البطاقة للمعلّم، وهو لا يرى إلا المجموعات التي هو عضو فيها (قد يكون له عدة مجموعات في اليوم). ويرى الطالب ثلاثًا.';
 $string['timezonenote'] = 'الأوقات بحسب منطقتك الزمنية: {$a}';
 $string['viewcalendar'] = 'عرض في التقويم';

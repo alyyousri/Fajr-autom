@@ -24,8 +24,8 @@
 
 defined('MOODLE_INTERNAL') || die();
 
-$plugin->version = 2026112804;
+$plugin->version = 2026112901;
 $plugin->requires = 2024100100; // Moodle 4.5.
 $plugin->component = 'tool_fajrschedule';
 $plugin->maturity = MATURITY_STABLE;
-$plugin->release = '1.4';
+$plugin->release = '1.5';

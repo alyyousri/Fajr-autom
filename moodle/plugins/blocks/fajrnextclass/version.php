@@ -24,8 +24,8 @@
 
 defined('MOODLE_INTERNAL') || die();
 
-$plugin->version = 2026112600;
+$plugin->version = 2026112900;
 $plugin->requires = 2024100100; // Moodle 4.5.
 $plugin->component = 'block_fajrnextclass';
 $plugin->maturity = MATURITY_STABLE;
-$plugin->release = '1.0';
+$plugin->release = '1.1';

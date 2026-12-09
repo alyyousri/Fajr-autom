@@ -39,5 +39,7 @@ $string['kickersoon'] = 'Starting soon';
 $string['pluginname'] = 'Next live class';
 $string['privacy:metadata'] = 'The Next live class block only displays existing course data and does not store anything.';
 $string['startsin'] = 'Starts in {$a}';
+$string['teachermaxclasses'] = 'Classes listed for a teacher';
+$string['teachermaxclasses_desc'] = 'How many classes the card lists for a teacher, who sees only the groups they belong to (a teacher can have several groups in one day). Students see 3.';
 $string['timezonenote'] = 'Times shown in your time zone: {$a}';
 $string['viewcalendar'] = 'View in calendar';

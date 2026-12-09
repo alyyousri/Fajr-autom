@@ -39,4 +39,11 @@ if ($ADMIN->fulltree) {
         120,
         PARAM_INT
     ));
+    $settings->add(new admin_setting_configtext(
+        'block_fajrnextclass/teachermaxclasses',
+        get_string('teachermaxclasses', 'block_fajrnextclass'),
+        get_string('teachermaxclasses_desc', 'block_fajrnextclass'),
+        8,
+        PARAM_INT
+    ));
 }

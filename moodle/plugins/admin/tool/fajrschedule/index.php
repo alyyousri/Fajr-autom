@@ -699,6 +699,10 @@ if ($tab === 'schedule') {
             get_string('group'), get_string('liveclass', 'tool_fajrschedule'), get_string('withouttime', 'tool_fajrschedule'),
             get_string('firstclass', 'tool_fajrschedule'), get_string('lastclass', 'tool_fajrschedule'),
         ];
+        if ($canmanagegroups) {
+            // One click to the page where a teacher is added to (or taken out of) a group, e.g. to cover for a colleague.
+            $summary->head[] = get_string('groupmembers', 'tool_fajrschedule');
+        }
         foreach ($order as $id) {
             if (empty($bygroup[$id])) {
                 continue;
@@ -706,10 +710,17 @@ if ($tab === 'schedule') {
             $info = $bygroup[$id];
             $label = $id === 0 ? get_string('modelclasses', 'tool_fajrschedule')
                 : s($groupdisplay[$id] ?? get_string('unknowngroup', 'tool_fajrschedule'));
-            $summary->data[] = [
+            $summaryrow = [
                 $label, $info->count, $info->unscheduled,
                 tool_fajrschedule_show_time($info->first), tool_fajrschedule_show_time($info->last),
             ];
+            if ($canmanagegroups) {
+                $summaryrow[] = isset($coursegroups[$id])
+                    ? html_writer::link(new moodle_url('/group/members.php', ['group' => $id]),
+                        get_string('managemembers', 'tool_fajrschedule'), ['class' => 'btn btn-sm btn-outline-secondary'])
+                    : '';
+            }
+            $summary->data[] = $summaryrow;
         }
         echo html_writer::table($summary);
     }
