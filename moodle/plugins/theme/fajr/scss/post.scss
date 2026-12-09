@@ -706,6 +706,20 @@ $fajr-support: #1f8a5b;
     }
 }
 
+// The team marks special items (the final exam) with yellow text in an inline style.
+// Pure yellow is harsh on the Fajr colours, so it becomes a calm gold that stays readable
+// on every button colour. Inline styles need !important to be overridden.
+$fajr-lesson-gold: #f1dc9c;
+@each $name, $spec in $fajr-lesson-buttons {
+    a.#{$name} [style*="ffff00" i],
+    a.#{$name} [style*="#ff0;" i],
+    a.#{$name} [style*="yellow" i],
+    a.#{$name} [style*="255, 255, 0)"],
+    a.#{$name}[style*="ffff00" i] {
+        color: $fajr-lesson-gold !important;
+    }
+}
+
 // The lesson tables: one <tbody> per lesson, quiz | assignment | live class, then vocabulary.
 table:has(a.iLive, a.iQuiz, a.iAss, a.iPDF) {
     border-collapse: separate;

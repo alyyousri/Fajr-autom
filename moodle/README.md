@@ -9,7 +9,7 @@ Each plugin folder is laid out as it sits on the Moodle server (`theme/fajr`, `b
 | Path | Contents | Version here |
 |---|---|---|
 | `design/` | Design mockups for the student site in Fajr's identity: login, student dashboard, course page (copied from the artifact «نماذج تصميم موقع الطلاب (Moodle) بهوية فجر») | — |
-| `plugins/theme/fajr/` | Fajr theme (login page, colours, logos, the team's lesson buttons) | 1.2 (2026120901) |
+| `plugins/theme/fajr/` | Fajr theme (login page, colours, logos, the team's lesson buttons) | 1.2 (2026120902) |
 | `plugins/blocks/fajrnextclass/` | «Next live class» card on the dashboard and course page; teacher card | 1.1 (2026112900) |
 | `plugins/admin/tool/fajrschedule/` | Live class schedule tool: tabs, weekly pattern, CSV, per-group copies, move a class, students into groups, edit/delete, «Members» button | 1.5 (2026112901) |
 | `INSTALL_AR.md` | Arabic install guide, sections 1–12 | — |

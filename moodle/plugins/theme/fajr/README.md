@@ -12,6 +12,7 @@ Fajr Center look for Moodle 4.5 — a child theme of Boost (no Boost file is mod
   (`iLive`, `iQuiz`, `iAss`, `iPDF`, `iPDF1`, `iPP`, `iJPG`, `iChat`, `iForum`, `iChoice`, `iLecture`, `iLessons`,
   `iWorkshop`, `Label1`, `Label2`, `tContainer`, `newPic`) are restyled as 3D buttons with a soft glow in Fajr colours, with Font Awesome icons.
   A button that links to the chat (technical support) is green with a headset icon, narrower and centred.
+  Yellow text in those buttons (an inline `color: #ffff00`, used for the final exam) is shown in a calm gold (`#f1dc9c`).
   On phones the live class takes a full line and the quiz and assignment sit side by side under it.
 * The Fajr logo is used in the top bar unless a compact logo is set under Site administration > Appearance > Logos.
 

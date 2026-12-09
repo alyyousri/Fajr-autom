@@ -24,7 +24,7 @@
 
 defined('MOODLE_INTERNAL') || die();
 
-$plugin->version = 2026120901;
+$plugin->version = 2026120902;
 $plugin->requires = 2024100100; // Moodle 4.5.
 $plugin->component = 'theme_fajr';
 $plugin->maturity = MATURITY_STABLE;
