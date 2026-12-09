@@ -23,6 +23,10 @@ if (!defined('FAJR_PORTAL_SECRET')) {
 if (!defined('FAJR_PORTAL_TOKEN_TTL')) {
     define('FAJR_PORTAL_TOKEN_TTL', 120);
 }
+// رابط "طلب الخدمات" في البوابة. لو فاضي الزر بيظهر "Coming soon" ومش بيفتح حاجة
+if (!defined('FAJR_SERVICES_URL')) {
+    define('FAJR_SERVICES_URL', '');
+}
 // صور رمزية خاصة بيك (رابط الصورة من Media Library). لو فاضية بتتعرض صورة رمادية جاهزة حسب الجنس في Odoo
 if (!defined('FAJR_PORTAL_AVATAR_MALE')) {
     define('FAJR_PORTAL_AVATAR_MALE', '');
@@ -155,6 +159,8 @@ function fajr_portal_text($key) {
         'help'         => 'Questions about your data? Contact us at info@fajr.com',
         'pay_fees'     => 'Pay fees',
         'pay_now'      => 'Pay now',
+        'services'     => 'Service requests',
+        'soon'         => 'Coming soon',
         'classes'      => 'My classes',
         'no_classes'   => 'You have no current classes.',
         'room'         => 'Class',
@@ -325,10 +331,15 @@ padding:24px 26px;margin-bottom:18px;border-bottom:4px solid var(--fjp-red);box-
 .fjp-chip{display:inline-block;background:rgba(255,255,255,.14);border-radius:999px;padding:3px 12px;font-size:13px;
 margin-block:2px;margin-inline-end:6px}
 .fjp-chip b{font-weight:600;unicode-bidi:isolate;direction:ltr}
-.fjp-pay{margin-inline-start:auto;display:inline-flex;align-items:center;gap:8px;background:var(--fjp-red);color:#fff!important;
+.fjp-actions{margin-inline-start:auto;display:flex;flex-wrap:wrap;gap:10px}
+.fjp-pay{display:inline-flex;align-items:center;gap:8px;background:var(--fjp-red);color:#fff!important;
 border:1px solid var(--fjp-red);border-radius:999px;padding:10px 22px;font-weight:700;font-size:15px;text-decoration:none;white-space:nowrap}
 .fjp-pay svg{width:18px;height:18px;flex:none}
 .fjp-pay:hover,.fjp-pay:focus{background:#fff;color:var(--fjp-red)!important}
+.fjp-pay.is-alt{background:transparent;border-color:rgba(255,255,255,.6)}
+.fjp-pay.is-alt:hover,.fjp-pay.is-alt:focus{background:rgba(255,255,255,.14);color:#fff!important}
+.fjp-pay.is-soon{opacity:.8;cursor:default}
+.fjp-pay small{font-size:11px;font-weight:600;background:rgba(255,255,255,.18);border-radius:999px;padding:1px 8px}
 /* المربعات */
 .fjp-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px;margin-bottom:18px}
 .fjp-tile{background:var(--fjp-card);border:1px solid var(--fjp-line);border-radius:18px;padding:16px 18px;box-shadow:var(--fjp-shadow);
@@ -417,7 +428,8 @@ cursor:pointer;font-family:inherit}
 @media (max-width:640px){
 .fjp{padding:12px;border-radius:0}
 .fjp-hero{padding:18px} .fjp-avatar{width:60px;height:60px}
-.fjp-pay{margin-inline-start:0;padding:6px 16px;font-size:13px;font-weight:600;gap:6px;background:transparent;
+.fjp-actions{margin-inline-start:0;gap:8px}
+.fjp-pay{padding:6px 16px;font-size:13px;font-weight:600;gap:6px;background:transparent;
 border-color:rgba(255,255,255,.6)}
 .fjp-pay:hover,.fjp-pay:focus{background:rgba(255,255,255,.14);color:#fff!important}
 .fjp-scroll{max-height:320px}
@@ -711,6 +723,7 @@ function fajr_portal_dashboard($data) {
         $out .= '<span class="fjp-chip">' . esc_html(fajr_portal_val($student, 'category')) . '</span>';
     }
     $out .= '</div>';
+    $out .= '<div class="fjp-actions">';
     $pay_url = fajr_portal_payment_url();
     if ($pay_url !== '') {
         $out .= '<a class="fjp-pay" href="' . esc_url($pay_url) . '"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" '
@@ -718,7 +731,7 @@ function fajr_portal_dashboard($data) {
             . '<path d="M2.5 10h19M6.5 15h4"/></svg> '
             . esc_html(fajr_portal_text('pay_fees')) . '</a>';
     }
-    $out .= '</header>';
+    $out .= fajr_portal_services_button() . '</div></header>';
 
     // ===== المبالغ المستحقة (لكل عملة) =====
     $due_by_currency = array();
@@ -907,6 +920,19 @@ function fajr_portal_dashboard($data) {
 }
 
 /** صورة رمزية حسب الجنس: صورتك من FAJR_PORTAL_AVATAR_* لو موجودة، وإلا صورة ظلية كحلي (غير محدد = رسمة الولد) */
+/** زر "طلب الخدمات" (نفس أيقونة فيديو البوابة). بدون رابط: زر غير فعّال عليه "Coming soon" */
+function fajr_portal_services_button() {
+    $icon = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" '
+        . 'stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg> ';
+    $label = esc_html(fajr_portal_text('services'));
+    $url = trim((string) FAJR_SERVICES_URL);
+    if ($url === '') {
+        return '<span class="fjp-pay is-alt is-soon" aria-disabled="true">' . $icon . $label
+            . ' <small>' . esc_html(fajr_portal_text('soon')) . '</small></span>';
+    }
+    return '<a class="fjp-pay is-alt" href="' . esc_url($url) . '">' . $icon . $label . '</a>';
+}
+
 function fajr_portal_avatar($gender) {
     $url = $gender === 'female' ? FAJR_PORTAL_AVATAR_FEMALE : ($gender === 'male' ? FAJR_PORTAL_AVATAR_MALE : '');
     if ($url !== '') {
