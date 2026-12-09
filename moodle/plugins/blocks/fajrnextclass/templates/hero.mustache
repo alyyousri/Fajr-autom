@@ -1,0 +1,97 @@
+{{!
+    This file is part of Moodle - http://moodle.org/
+
+    Moodle is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    Moodle is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+}}
+{{!
+    @template block_fajrnextclass/hero
+
+    The "next live class" card.
+
+    Example context (json):
+    {
+        "kicker": "Your next live class",
+        "islive": false,
+        "title": "Level 1 - Lesson 4",
+        "coursename": "Level 1 A",
+        "courseurl": "https://example.com/course/view.php?id=2",
+        "datetext": "Sunday, 30 November 2026",
+        "timetext": "07:00 PM - 08:30 PM",
+        "startsin": "Starts in 2 hours 5 mins",
+        "joinurl": "https://example.com/mod/bigbluebuttonbn/view.php?id=7",
+        "joinenabled": false,
+        "joinopens": 1796000000,
+        "servernow": 1795990000,
+        "calendarurl": "https://example.com/calendar/view.php?view=day",
+        "timezone": "Africa/Cairo",
+        "hasthen": true,
+        "then": [
+            {"name": "Lesson 5", "coursename": "Level 1 A", "when": "Tuesday, 2 December 2026, 07:00 PM", "url": "https://example.com/mod/bigbluebuttonbn/view.php?id=8"}
+        ]
+    }
+}}
+<section class="fajr-hero{{#islive}} fajr-hero-live{{/islive}}" data-region="fajr-nextclass"
+         data-joinopens="{{joinopens}}" data-servernow="{{servernow}}" aria-labelledby="fajr-hero-title">
+    <div class="fajr-hero-main">
+        <span class="fajr-hero-kicker">
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg>
+            {{kicker}}
+        </span>
+        <h2 class="fajr-hero-title" id="fajr-hero-title">{{#coursename}}<a class="fajr-hero-course" href="{{{courseurl}}}">{{coursename}}</a> &mdash; {{/coursename}}{{title}}</h2>
+        <div class="fajr-hero-meta">
+            <span>
+                <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+                {{datetext}}
+            </span>
+            <span>
+                <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                {{timetext}}
+            </span>
+            {{#startsin}}
+            <span class="fajr-hero-startsin">{{startsin}}</span>
+            {{/startsin}}
+        </div>
+        <p class="fajr-hero-tz">{{#str}} timezonenote, block_fajrnextclass, {{timezone}} {{/str}}</p>
+        {{#hasthen}}
+        <div class="fajr-hero-then">
+            <h3 class="fajr-hero-thenhead">{{#str}} alsocomingup, block_fajrnextclass {{/str}}</h3>
+            <ul>
+                {{#then}}
+                <li>
+                    {{#url}}<a href="{{{url}}}">{{name}}</a>{{/url}}{{^url}}{{name}}{{/url}}
+                    <span class="fajr-hero-thenwhen">{{#coursename}}{{coursename}} &middot; {{/coursename}}{{when}}</span>
+                </li>
+                {{/then}}
+            </ul>
+        </div>
+        {{/hasthen}}
+    </div>
+    <div class="fajr-hero-side">
+        <a class="fajr-hero-btn fajr-hero-join" data-region="join-link" href="{{{joinurl}}}"{{^joinenabled}} hidden{{/joinenabled}}>
+            <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg>
+            {{#str}} joinclass, block_fajrnextclass {{/str}}
+        </a>
+        <span class="fajr-hero-btn fajr-hero-join fajr-hero-disabled" data-region="join-disabled" aria-disabled="true"{{#joinenabled}} hidden{{/joinenabled}}>
+            <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg>
+            {{#str}} joinclass, block_fajrnextclass {{/str}}
+        </span>
+        <a class="fajr-hero-btn fajr-hero-outline" href="{{{calendarurl}}}">{{#str}} viewcalendar, block_fajrnextclass {{/str}}</a>
+        <p class="fajr-hero-note" data-region="join-note"{{#joinenabled}} hidden{{/joinenabled}}>{{#str}} joinnote, block_fajrnextclass {{/str}}</p>
+    </div>
+</section>
+{{#js}}
+require(['block_fajrnextclass/countdown'], function(countdown) {
+    countdown.init();
+});
+{{/js}}

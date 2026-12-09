@@ -1,0 +1,224 @@
+/* Next live class card - matches the approved Fajr dashboard design. */
+
+/* When used as a block, drop Moodle's own card around it. */
+.block.block_fajrnextclass {
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+}
+
+.block_fajrnextclass .card-body {
+    padding: 0;
+}
+
+.block_fajrnextclass .card-text.content {
+    margin-top: 0 !important;
+}
+
+.fajr-hero {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 32px;
+    align-items: center;
+    justify-content: space-between;
+    margin: 0 0 1.5rem;
+    padding: clamp(24px, 4vw, 44px);
+    border-radius: 24px;
+    background: linear-gradient(150deg, #1c2b46 0%, #0d1524 100%);
+    color: #fff;
+    box-shadow: 0 14px 32px rgba(22, 33, 62, .15);
+}
+
+.fajr-hero a {
+    text-decoration: none;
+}
+
+.fajr-hero-main {
+    flex: 1 1 420px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+}
+
+.fajr-hero-kicker {
+    align-self: flex-start;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 18px;
+    border-radius: 50px;
+    background: rgba(255, 255, 255, .1);
+    border: 1px solid rgba(255, 255, 255, .28);
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: .4px;
+    color: #fff;
+}
+
+.fajr-hero-live .fajr-hero-kicker {
+    background: rgba(200, 22, 45, .28);
+    border-color: rgba(255, 255, 255, .45);
+}
+
+.fajr-hero .fajr-hero-title {
+    margin: 0;
+    font-weight: 800;
+    font-size: clamp(26px, 3.2vw, 36px);
+    line-height: 1.25;
+    color: #fff;
+}
+
+.fajr-hero .fajr-hero-course {
+    color: rgba(255, 255, 255, .85);
+    font-weight: 700;
+}
+
+.fajr-hero .fajr-hero-course:hover {
+    color: #fff;
+    text-decoration: underline;
+}
+
+.fajr-hero-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 28px;
+    font-size: 15px;
+    color: rgba(255, 255, 255, .88);
+}
+
+.fajr-hero-meta > span {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.fajr-hero-startsin {
+    padding: 2px 12px;
+    border-radius: 50px;
+    background: rgba(212, 188, 110, .18);
+    color: #d4bc6e;
+    font-weight: 600;
+}
+
+.fajr-hero-tz {
+    margin: 0;
+    font-size: 13px;
+    color: rgba(255, 255, 255, .6);
+}
+
+.fajr-hero-then {
+    padding-top: 14px;
+    border-top: 1px solid rgba(255, 255, 255, .14);
+}
+
+.fajr-hero .fajr-hero-thenhead {
+    margin: 0 0 8px;
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: .4px;
+    text-transform: uppercase;
+    color: rgba(255, 255, 255, .6);
+}
+
+.fajr-hero-then ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.fajr-hero-then li {
+    font-size: 14px;
+    color: rgba(255, 255, 255, .9);
+}
+
+.fajr-hero-then a {
+    color: #fff;
+    font-weight: 600;
+}
+
+.fajr-hero-thenwhen {
+    margin-inline-start: 8px;
+    color: rgba(255, 255, 255, .6);
+}
+
+.fajr-hero-side {
+    flex: 0 1 300px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.fajr-hero-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    height: 56px;
+    padding: 0 34px;
+    border-radius: 50px;
+    font-size: 16px;
+    font-weight: 600;
+    color: #fff;
+    transition: transform .15s ease, box-shadow .15s ease, background-color .15s ease;
+}
+
+.fajr-hero-btn[hidden] {
+    display: none;
+}
+
+.fajr-hero a.fajr-hero-join {
+    background: linear-gradient(135deg, #c8162d, #a01123);
+    box-shadow: 0 10px 25px rgba(200, 22, 45, .3);
+}
+
+.fajr-hero a.fajr-hero-join:hover,
+.fajr-hero a.fajr-hero-join:focus-visible {
+    transform: translateY(-1px);
+    box-shadow: 0 14px 30px rgba(200, 22, 45, .4);
+    color: #fff;
+}
+
+.fajr-hero .fajr-hero-disabled {
+    background: rgba(255, 255, 255, .12);
+    color: rgba(255, 255, 255, .55);
+    cursor: not-allowed;
+    box-shadow: none;
+}
+
+.fajr-hero a.fajr-hero-outline {
+    border: 2px solid #fff;
+    background: transparent;
+}
+
+.fajr-hero a.fajr-hero-outline:hover,
+.fajr-hero a.fajr-hero-outline:focus-visible {
+    background: rgba(255, 255, 255, .12);
+    color: #fff;
+}
+
+.fajr-hero-note {
+    margin: 0;
+    text-align: center;
+    font-size: 13px;
+    line-height: 1.5;
+    color: rgba(255, 255, 255, .78);
+}
+
+.fajr-hero-note[hidden] {
+    display: none;
+}
+
+@media (max-width: 575.98px) {
+    .fajr-hero {
+        border-radius: 18px;
+        gap: 24px;
+    }
+
+    .fajr-hero-side {
+        flex-basis: 100%;
+    }
+}

@@ -4,19 +4,26 @@ Moodle work collected from the claude.ai chat «مراجعة كود Fajr-autom»
 
 ## Contents
 
-| Path | Contents | Status |
+Each plugin folder is laid out as it sits on the Moodle server (`theme/fajr`, `blocks/fajrnextclass`, `admin/tool/fajrschedule`), for Moodle 4.5.
+
+| Path | Contents | Version here |
 |---|---|---|
-| `design/` | Design mockups for the student site in Fajr's identity: login, student dashboard, course page (copied from the artifact «نماذج تصميم موقع الطلاب (Moodle) بهوية فجر») | Imported |
-| `plugins/block_fajrnextclass/` | Teacher/student card block for upcoming classes (version 1.5) | **Missing**: upload the ZIP from the chat |
-| `plugins/tool_fajrschedule/` | Admin tool for the schedule (version 1.1) | **Missing**: upload the ZIP from the chat |
-| `INSTALL_AR.md` | Arabic install guide (section 12: the teacher card) | **Missing**: upload it from the chat |
+| `design/` | Design mockups for the student site in Fajr's identity: login, student dashboard, course page (copied from the artifact «نماذج تصميم موقع الطلاب (Moodle) بهوية فجر») | — |
+| `plugins/theme/fajr/` | Fajr theme (login page, colours, logos) | 1.1 (2026112801) |
+| `plugins/blocks/fajrnextclass/` | «Next live class» card on the dashboard and course page | 1.0 (2026112600) |
+| `plugins/admin/tool/fajrschedule/` | Live class schedule tool: weekly pattern, CSV, per-group copies, move a class | 1.4 (2026112804) |
+| `INSTALL_AR.md` | Arabic install guide, sections 1–8 | — |
+
+**Not up to date:** the chat later reached newer versions that are not here yet:
+the teacher card in `block_fajrnextclass` (1.5), the «Members» button in the tool, and section 12 of the install guide.
+Replace the folders above with the newest ZIPs from the chat and update this table.
 
 ## Design
 - Headings Tajawal, body Poppins, navy `#16213E`, red `#C8162D`, pill buttons, 16px cards: the look of the fajr.com home page.
 - Names, dates and classes in the mockups are placeholders, to be replaced with live data from Moodle.
 - The `.dc.html` files open in the Design artifact. They need its `support.js` and do not open on their own in a browser.
 
-## Teacher card (from the chat, block_fajrnextclass 1.5)
+## Teacher card (from the chat, block_fajrnextclass 1.5; not in this repository yet)
 - The teacher sees only the classes of the groups they belong to, ordered by time, plus the general classes that are not tied to a group.
 - Classes shown: 8 for the teacher (3 for the student), set in the block setting «Classes listed for a teacher».
 - Core classes hidden from students do not show on the teacher's card.

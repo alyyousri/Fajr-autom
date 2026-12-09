@@ -1,0 +1,73 @@
+// Fajr theme - variables.
+//
+// These run BEFORE Boost's preset, and the preset declares its variables with
+// !default, so everything defined here wins and flows into Bootstrap and Moodle.
+
+// Brand palette (taken from fajr.com).
+$fajr-navy:       #16213e;
+$fajr-navy-dark:  #0d1524;
+$fajr-navy-mid:   #1c2b46;
+$fajr-red:        #c8162d;
+$fajr-red-dark:   #a01123;
+$fajr-gold:       #d4bc6e;
+$fajr-ink:        #55627a;
+$fajr-line:       #e2e8f0;
+$fajr-soft:       #f0f4f8;
+$fajr-page:       #fcfcfc;
+
+// Bootstrap colours.
+$primary:   $fajr-red;
+$secondary: #e2e8f0;
+$success:   #2f7d4f;
+$info:      #2a6f97;
+$warning:   #d4a017;
+$danger:    #b3261e;
+
+$gray-100: #f8fafc;
+$gray-200: #f0f4f8;
+$gray-300: #e2e8f0;
+$gray-400: #cbd5e1;
+$gray-500: #8a96ab;
+$gray-600: #55627a;
+$gray-700: #3d4963;
+$gray-800: #26324d;
+$gray-900: #16213e;
+
+$body-bg:      $fajr-page;
+$body-color:   $fajr-navy;
+$headings-color: $fajr-navy;
+$headings-font-weight: 700;
+$link-color:   $fajr-red;
+$link-hover-color: $fajr-red-dark;
+
+// Typography. Poppins for Latin text, Tajawal for Arabic text and headings.
+$font-family-sans-serif: "Poppins", "Tajawal", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+$headings-font-family: "Tajawal", "Poppins", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+$font-size-base: 1rem;
+$line-height-base: 1.65;
+
+// Shapes: soft cards and pill buttons.
+$border-color:        $fajr-line;
+$border-radius:       .75rem;
+$border-radius-sm:    .5rem;
+$border-radius-lg:    1rem;
+$border-radius-pill:  50rem;
+$btn-border-radius:    50rem;
+$btn-border-radius-sm: 50rem;
+$btn-border-radius-lg: 50rem;
+$btn-font-weight:      600;
+$input-border-radius:    .75rem;
+$input-border-radius-sm: .5rem;
+$input-border-radius-lg: .75rem;
+$input-border-color:   $fajr-line;
+$card-border-radius:   1rem;
+$card-border-color:    $fajr-line;
+$modal-content-border-radius: 1rem;
+$dropdown-border-radius: .75rem;
+$box-shadow:    0 14px 32px rgba($fajr-navy, .15);
+$box-shadow-sm: 0 4px 14px rgba($fajr-navy, .08);
+
+// Navbar.
+$navbar-light-color:        $fajr-navy;
+$navbar-light-hover-color:  $fajr-red;
+$navbar-light-active-color: $fajr-red;

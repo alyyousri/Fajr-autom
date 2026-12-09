@@ -1,0 +1,578 @@
+// Fajr theme - styles.
+//
+// These run AFTER Boost's preset (Bootstrap and Moodle are already imported),
+// so Boost's variables, functions and mixins are available.
+// Logical properties (inline-start/end) are used so Arabic (RTL) just works.
+
+// ---------------------------------------------------------------- Base
+
+body {
+    background-color: $fajr-page;
+    color: $fajr-navy;
+    -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3, h4, h5, h6,
+.h1, .h2, .h3, .h4, .h5, .h6 {
+    letter-spacing: -.01em;
+}
+
+a {
+    text-decoration: none;
+    &:hover {
+        text-decoration: underline;
+    }
+}
+
+::selection {
+    background: rgba($fajr-red, .18);
+}
+
+// ---------------------------------------------------------------- Buttons
+
+.btn {
+    transition: transform .15s ease, box-shadow .15s ease, background-color .15s ease;
+}
+
+.btn:not(.btn-icon):not(.btn-sm):not(.btn-link):not(.btn-close) {
+    padding-inline: 1.25rem;
+}
+
+.btn-primary {
+    background-image: linear-gradient(135deg, $fajr-red, $fajr-red-dark);
+    border-color: transparent;
+    color: #fff;
+    box-shadow: 0 6px 16px rgba($fajr-red, .28);
+    &:hover,
+    &:focus-visible {
+        background-image: linear-gradient(135deg, #d91c34, $fajr-red);
+        border-color: transparent;
+        color: #fff;
+        text-decoration: none;
+        transform: translateY(-1px);
+        box-shadow: 0 10px 22px rgba($fajr-red, .34);
+    }
+    &:active {
+        transform: none;
+    }
+}
+
+.btn-secondary,
+.btn-outline-secondary {
+    background: #fff;
+    border: 1px solid $fajr-line;
+    color: $fajr-navy;
+    &:hover,
+    &:focus-visible {
+        background: $fajr-soft;
+        border-color: $gray-400;
+        color: $fajr-navy;
+        text-decoration: none;
+    }
+}
+
+.btn-outline-primary {
+    border-width: 2px;
+    border-color: $fajr-red;
+    color: $fajr-red;
+    &:hover,
+    &:focus-visible {
+        background: $fajr-red;
+        border-color: $fajr-red;
+        color: #fff;
+        text-decoration: none;
+    }
+}
+
+.btn-link {
+    border-radius: $border-radius;
+}
+
+// ---------------------------------------------------------------- Forms
+
+.form-control,
+.form-select,
+.custom-select {
+    border-color: $fajr-line;
+    background-color: #fff;
+    &:focus {
+        border-color: $fajr-red;
+        box-shadow: 0 0 0 .25rem rgba($fajr-red, .15);
+    }
+}
+
+.form-check-input:checked {
+    background-color: $fajr-red;
+    border-color: $fajr-red;
+}
+
+.badge {
+    border-radius: 50rem;
+    font-weight: 600;
+}
+
+.alert {
+    border-radius: $border-radius;
+    border-width: 1px;
+}
+
+.generaltable thead th,
+.table thead th {
+    background: $fajr-soft;
+    color: $fajr-navy;
+    border-bottom: 1px solid $fajr-line;
+    font-weight: 700;
+}
+
+.nav-tabs {
+    border-bottom: 1px solid $fajr-line;
+    .nav-link {
+        color: $fajr-ink;
+        font-weight: 600;
+        border: 0;
+        border-bottom: 3px solid transparent;
+        &:hover {
+            color: $fajr-navy;
+            text-decoration: none;
+        }
+        &.active {
+            color: $fajr-red;
+            background: transparent;
+            border-bottom-color: $fajr-red;
+        }
+    }
+}
+
+// ---------------------------------------------------------------- Top bar
+
+.navbar.fixed-top,
+.navbar.navbar-light {
+    background-color: #fff !important;
+    border-bottom: 1px solid $fajr-line;
+    box-shadow: 0 1px 0 rgba($fajr-navy, .03);
+}
+
+.navbar .navbar-brand {
+    .logo {
+        height: 2rem;
+        width: auto;
+        max-width: 9rem;
+        margin: 0;
+    }
+}
+
+.primary-navigation .nav-link,
+.navbar .nav-link {
+    font-weight: 600;
+    color: $fajr-navy;
+    &:hover,
+    &:focus-visible {
+        color: $fajr-red;
+        text-decoration: none;
+    }
+    &.active {
+        color: $fajr-red;
+    }
+}
+
+.dropdown-menu {
+    border-color: $fajr-line;
+    box-shadow: $box-shadow;
+}
+
+.dropdown-item {
+    &:hover,
+    &:focus {
+        background: $fajr-soft;
+        color: $fajr-red;
+    }
+    &.active,
+    &:active {
+        background: $fajr-red;
+        color: #fff;
+    }
+}
+
+// ---------------------------------------------------------------- Page header & breadcrumb
+
+#page-header {
+    .page-header-headings h1,
+    .page-header-headings .h2 {
+        font-weight: 800;
+    }
+}
+
+.breadcrumb {
+    font-size: .875rem;
+    .breadcrumb-item a {
+        color: $fajr-ink;
+        &:hover {
+            color: $fajr-red;
+        }
+    }
+}
+
+// The course page opens with a dark banner, as on the website.
+body.path-course-view #page-header {
+    background: linear-gradient(150deg, $fajr-navy-mid, $fajr-navy-dark);
+    border-radius: $border-radius-lg;
+    padding: 1.25rem 1.75rem;
+    margin-bottom: 1.5rem;
+    color: #fff;
+    box-shadow: $box-shadow;
+
+    h1, h2, h3, .h1, .h2, .h3,
+    .page-header-headings,
+    a:not(.btn):not(.dropdown-item) {
+        color: #fff;
+    }
+
+    .breadcrumb {
+        --bs-breadcrumb-divider-color: rgba(255, 255, 255, .5);
+        .breadcrumb-item,
+        .breadcrumb-item a,
+        .breadcrumb-item.active {
+            color: rgba(255, 255, 255, .78);
+        }
+        .breadcrumb-item + .breadcrumb-item::before {
+            color: rgba(255, 255, 255, .5);
+        }
+        .breadcrumb-item a:hover {
+            color: #fff;
+        }
+    }
+
+    .btn-secondary,
+    .btn-outline-secondary {
+        background: rgba(255, 255, 255, .1);
+        border-color: rgba(255, 255, 255, .25);
+        color: #fff;
+        &:hover {
+            background: rgba(255, 255, 255, .2);
+        }
+    }
+}
+
+// ---------------------------------------------------------------- Cards and blocks
+
+.block.card,
+.card.dashboard-card,
+.card.course-card {
+    border: 1px solid $fajr-line;
+    border-radius: $border-radius-lg;
+    box-shadow: $box-shadow-sm;
+    background: #fff;
+}
+
+.card.dashboard-card,
+.card.course-card {
+    transition: transform .18s ease, box-shadow .18s ease;
+    &:hover {
+        transform: translateY(-3px);
+        box-shadow: $box-shadow;
+    }
+}
+
+.block .card-title,
+.block .h5,
+.block h3.card-title {
+    font-weight: 800;
+    color: $fajr-navy;
+}
+
+.progress {
+    border-radius: 50rem;
+    background: $fajr-soft;
+    .progress-bar {
+        background: linear-gradient(90deg, $fajr-red, $fajr-red-dark);
+        border-radius: 50rem;
+    }
+}
+
+// ---------------------------------------------------------------- Course page
+
+.course-content {
+    .course-section {
+        .section-item {
+            background: #fff;
+            border: 1px solid $fajr-line;
+            border-radius: $border-radius-lg;
+            box-shadow: $box-shadow-sm;
+            padding: 1.1rem 1.35rem;
+        }
+        .sectionname,
+        .sectionname a {
+            color: $fajr-navy;
+            font-weight: 800;
+        }
+        &.current .section-item {
+            border-color: $fajr-red;
+            box-shadow: 0 0 0 3px rgba($fajr-red, .1), $box-shadow-sm;
+        }
+    }
+
+    .activity-item {
+        border-radius: $border-radius;
+        transition: background-color .15s ease;
+        &:hover {
+            background-color: $fajr-soft;
+        }
+    }
+
+    .activityname a,
+    .activity-instance .activityname a {
+        color: $fajr-navy;
+        font-weight: 600;
+        &:hover {
+            color: $fajr-red;
+        }
+    }
+
+    // Live classes (BigBlueButton) stand out from recordings, notes and homework.
+    li.modtype_bigbluebuttonbn > .activity-item,
+    .activity.modtype_bigbluebuttonbn > .activity-item {
+        border-inline-start: 4px solid $fajr-red;
+        padding-inline-start: .75rem;
+    }
+}
+
+.activityiconcontainer {
+    border-radius: $border-radius-sm;
+}
+
+// Completion pills and availability notes
+.badge.bg-success,
+.badge.text-bg-success {
+    background-color: $success !important;
+}
+
+// ---------------------------------------------------------------- Footer
+
+#page-footer {
+    border-top: 1px solid $fajr-line;
+}
+
+// ---------------------------------------------------------------- Login page
+
+body.pagelayout-login {
+    background: #fff;
+
+    #page.fajr-login-page {
+        margin-top: 0;
+        padding: 0;
+        background: none;
+        max-width: none;
+    }
+
+    #page-wrapper.fajr-login-wrapper {
+        min-height: 100vh;
+        display: flex;
+        flex-direction: column;
+    }
+
+    .fajr-login-page {
+        flex: 1 1 auto;
+    }
+
+    .fajr-login {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        min-height: 100vh;
+        margin: 0;
+    }
+
+    .fajr-login-formside {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 2.5rem 1.5rem;
+        background: #fff;
+    }
+
+    .fajr-login-formcol {
+        width: 100%;
+        max-width: 26rem;
+        border: 0;
+        background: none;
+        height: auto;
+    }
+
+    .fajr-login-brand {
+        display: inline-block;
+        margin-bottom: 2.5rem;
+        img {
+            height: 3.2rem;
+            width: auto;
+            max-width: 100%;
+        }
+    }
+
+    .login-wrapper {
+        display: block;
+        height: auto;
+    }
+
+    .login-container {
+        background: none;
+        box-shadow: none;
+        padding: 0;
+        margin: 0;
+        border: 0;
+
+        // The brand is already shown above, so show the heading as text instead of a second logo.
+        .login-logo {
+            display: block;
+            margin: 0;
+            img {
+                display: none;
+            }
+            .login-heading,
+            .sr-only,
+            .visually-hidden {
+                position: static;
+                width: auto;
+                height: auto;
+                margin: 0 0 1.25rem;
+                clip: auto;
+                clip-path: none;
+                overflow: visible;
+                white-space: normal;
+            }
+        }
+
+        h1.login-heading,
+        h2.login-heading {
+            font-size: 1.9rem;
+            font-weight: 800;
+            margin-bottom: 1.25rem;
+        }
+
+        .form-control {
+            padding: .8rem 1.1rem;
+        }
+
+        .btn-primary {
+            width: 100%;
+            padding-block: .8rem;
+            font-size: 1.05rem;
+        }
+
+        .login-divider {
+            border-color: $fajr-line;
+        }
+    }
+
+    .fajr-login-panel {
+        position: relative;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 3rem 3.5rem;
+        color: #fff;
+        overflow: hidden;
+        background: linear-gradient(150deg, $fajr-navy-mid, $fajr-navy-dark);
+
+        &::before,
+        &::after {
+            content: "";
+            position: absolute;
+            border-radius: 50%;
+            pointer-events: none;
+        }
+        &::before {
+            width: 28rem;
+            height: 28rem;
+            inset-block-start: -9rem;
+            inset-inline-end: -9rem;
+            background: radial-gradient(circle, rgba($fajr-red, .45), rgba($fajr-red, 0) 70%);
+        }
+        &::after {
+            width: 22rem;
+            height: 22rem;
+            inset-block-end: -8rem;
+            inset-inline-start: -7rem;
+            background: radial-gradient(circle, rgba($fajr-gold, .22), rgba($fajr-gold, 0) 70%);
+        }
+    }
+
+    .fajr-login-panelinner {
+        position: relative;
+        z-index: 1;
+        max-width: 28rem;
+    }
+
+    .fajr-login-panellogo {
+        height: 3.4rem;
+        width: auto;
+        margin-bottom: 2.5rem;
+    }
+
+    .fajr-login-paneltitle {
+        color: #fff;
+        font-size: 2.1rem;
+        font-weight: 800;
+        line-height: 1.25;
+        margin-bottom: 1rem;
+    }
+
+    .fajr-login-panelbody {
+        color: rgba(255, 255, 255, .8);
+        font-size: 1.05rem;
+        margin-bottom: 1.75rem;
+    }
+
+    .fajr-login-points {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        li {
+            position: relative;
+            padding-inline-start: 1.9rem;
+            margin-bottom: .85rem;
+            color: rgba(255, 255, 255, .92);
+            &::before {
+                content: "";
+                position: absolute;
+                inset-inline-start: 0;
+                inset-block-start: .35rem;
+                width: .85rem;
+                height: .85rem;
+                border-radius: 50%;
+                background: $fajr-gold;
+                box-shadow: 0 0 0 .3rem rgba($fajr-gold, .2);
+            }
+        }
+    }
+
+    // On phones and tablets: the form only, with a slim brand bar on top.
+    @media (max-width: 991.98px) {
+        .fajr-login {
+            grid-template-columns: minmax(0, 1fr);
+            min-height: 0;
+        }
+        .fajr-login-formside {
+            padding: 2rem 1.25rem 3rem;
+            align-items: flex-start;
+        }
+        .fajr-login-panel {
+            display: none;
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Navigation menus for staff.
+// A site-wide rule in Site administration > Appearance > Additional HTML may hide every
+// ".list-group" (this also empties the left menu: Home, Dashboard, My courses, Site administration).
+// Administrators, managers and teachers get their menus back; that rule never carries !important,
+// so this one wins. The body class "fajr-staff" is added by theme_fajr\output\core_renderer.
+// Parts that Moodle hides on purpose (".hidden", ".d-none", the hidden attribute) stay hidden.
+// ---------------------------------------------------------------------------
+body.fajr-staff {
+    .list-group:not(.hidden):not(.d-none):not([hidden]) {
+        display: flex !important;
+    }
+    .list-group-flush:not(.list-group):not(.hidden):not(.d-none):not([hidden]) {
+        display: block !important;
+    }
+}
