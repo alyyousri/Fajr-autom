@@ -1,0 +1,18 @@
+{
+  "v": 3,
+  "createdOnFiles": { "v": 1, "at": "2026-11-21T12:45:00Z" },
+  "title": "نماذج تصميم موقع الطلاب (Moodle) بهوية فجر",
+  "launch": { "view": "canvas" },
+  "pages": [],
+  "boards": {
+    "Main.dc.html": { "x": 0, "y": 0, "w": 1440, "h": 860, "title": "1 · Login", "expand": "fill" },
+    "Dashboard.dc.html": { "x": 1540, "y": 0, "w": 1440, "h": 1900, "title": "2 · Student dashboard", "expand": "fill" },
+    "Course.dc.html": { "x": 3080, "y": 0, "w": 1440, "h": 1760, "title": "3 · Course page", "expand": "fill" }
+  },
+  "order": ["Main.dc.html", "Dashboard.dc.html", "Course.dc.html"],
+  "notes": {
+    "title": { "x": 0, "y": -300, "text": "Fajr Online — Moodle student site (mockups)", "kind": "title1", "maxW": 4480 },
+    "sample": { "x": -620, "y": 0, "w": 480, "text": "Sample content: names, dates and classes are placeholders to be replaced by live Moodle data. Look follows the published fajr.com home page: Tajawal headings, Poppins body, navy #16213E, red #C8162D, pill buttons, 16px cards.", "fill": "orange", "size": "s" }
+  },
+  "designSystems": []
+}

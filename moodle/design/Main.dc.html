@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Login — Fajr Online</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&family=Tajawal:wght@500;700;800&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#C8162D;text-decoration:none;font-weight:600}
+a:hover{color:#A01123;text-decoration:underline}
+input:focus-visible,button:focus-visible,a:focus-visible{outline:3px solid #16213E;outline-offset:2px}
+input::placeholder{color:#64748B}
+</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; min-height: 860px; background: #FCFCFC; font-family: 'Poppins', system-ui, sans-serif; color: #16213E">
+
+<main style="flex: 1 1 520px; min-width: 0; display: flex; flex-direction: column; justify-content: space-between; gap: 40px; padding: clamp(24px, 4vw, 48px) clamp(24px, 5vw, 80px); box-sizing: border-box">
+<a href="#" aria-label="Fajr Center for Arabic Language, home" style="display: inline-flex; align-self: flex-start"><img src="/_blob/741fbf77c1a4995e03343a292fbce02e" alt="Fajr Center for Arabic Language" style="height: 52px; width: auto; display: block"></a>
+
+<div style="width: 100%; max-width: 440px; margin: 0 auto; display: flex; flex-direction: column; gap: 28px">
+<div style="display: flex; flex-direction: column; gap: 14px">
+<span style="align-self: flex-start; display: inline-block; padding: 8px 18px; border-radius: 50px; background: rgba(200,22,45,.07); border: 1px solid rgba(200,22,45,.22); color: #C8162D; font-size: 13px; font-weight: 600; letter-spacing: .4px">Fajr Online · Student portal</span>
+<h1 style="margin: 0; font-family: 'Tajawal', sans-serif; font-weight: 800; font-size: clamp(34px, 4vw, 44px); line-height: 1.15; color: #16213E">Welcome back</h1>
+<p lang="ar" dir="rtl" style="margin: 0; text-align: left; font-family: 'Tajawal', sans-serif; font-weight: 700; font-size: 22px; color: #C8162D">أهلًا بك مجددًا</p>
+<p style="margin: 0; font-size: 16px; line-height: 1.65; color: #334155">Log in to join your live classes, watch recordings and submit your homework.</p>
+</div>
+
+<form action="#" style="display: flex; flex-direction: column; gap: 20px">
+<div>
+<label for="username" style="display: block; margin-bottom: 8px; font-size: 14px; font-weight: 600; color: #16213E">Username or email</label>
+<input id="username" type="text" autocomplete="username" placeholder="name@example.com" style="width: 100%; box-sizing: border-box; height: 52px; padding: 0 18px; border: 1px solid #8391A7; border-radius: 14px; background: #FFFFFF; font-family: 'Poppins', sans-serif; font-size: 15px; font-weight: 500; color: #16213E">
+</div>
+<div>
+<label for="password" style="display: block; margin-bottom: 8px; font-size: 14px; font-weight: 600; color: #16213E">Password</label>
+<input id="password" type="password" autocomplete="current-password" placeholder="Your password" style="width: 100%; box-sizing: border-box; height: 52px; padding: 0 18px; border: 1px solid #8391A7; border-radius: 14px; background: #FFFFFF; font-family: 'Poppins', sans-serif; font-size: 15px; font-weight: 500; color: #16213E">
+</div>
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px">
+<label style="display: flex; align-items: center; gap: 10px; font-size: 14px; color: #334155"><input type="checkbox" style="width: 18px; height: 18px; accent-color: #C8162D; margin: 0"> Remember username</label>
+<a href="#" style="font-size: 14px">Lost password?</a>
+</div>
+<button type="submit" style="width: 100%; height: 54px; border: 0; border-radius: 50px; background: linear-gradient(135deg, #C8162D, #A01123); color: #FFFFFF; font-family: 'Poppins', sans-serif; font-size: 16px; font-weight: 600; box-shadow: 0 10px 25px rgba(200,22,45,.3); cursor: pointer">Log in</button>
+</form>
+
+<div style="padding: 16px 18px; border-radius: 16px; background: #F0F4F8; border: 1px solid #E2E8F0; font-size: 14px; line-height: 1.6; color: #334155">
+<strong style="color: #16213E">First time here?</strong> Your username and temporary password were sent to your email after you registered. Forgot it? Use <em style="font-style: normal; font-weight: 600">Lost password?</em> and we will email you a new one.
+</div>
+</div>
+
+<p style="margin: 0; font-size: 13px; line-height: 1.6; color: #55627A">Need help? Write to <a href="#" style="font-size: 13px">info@fajr.com</a> · <a href="#" style="font-size: 13px">Back to fajr.com</a></p>
+</main>
+
+<aside style="flex: 1 1 520px; min-width: 0; display: flex; flex-direction: column; justify-content: space-between; gap: 48px; padding: clamp(32px, 6vw, 88px); box-sizing: border-box; background: linear-gradient(150deg, #1C2B46 0%, #0D1524 100%); color: #FFFFFF">
+<span style="align-self: flex-start; display: inline-block; padding: 8px 18px; border-radius: 50px; background: rgba(255,255,255,.10); border: 1px solid rgba(255,255,255,.28); color: #FFFFFF; font-size: 13px; font-weight: 600; letter-spacing: .4px">Live Arabic classes</span>
+
+<div style="display: flex; flex-direction: column; gap: 36px">
+<h2 style="margin: 0; max-width: 520px; font-family: 'Tajawal', sans-serif; font-weight: 800; font-size: clamp(32px, 3.6vw, 46px); line-height: 1.2; color: #FFFFFF">Your classes, recordings and homework in one place.</h2>
+
+<div style="display: flex; flex-direction: column; gap: 24px; max-width: 480px">
+<div style="display: flex; gap: 16px; align-items: flex-start">
+<span style="flex: none; width: 48px; height: 48px; border-radius: 14px; background: rgba(255,255,255,.10); display: flex; align-items: center; justify-content: center"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg></span>
+<div><p style="margin: 0 0 4px; font-size: 16px; font-weight: 600">Join live classes</p><p style="margin: 0; font-size: 14px; line-height: 1.6; color: rgba(255,255,255,.80)">One click from your dashboard, shown in your own time zone.</p></div>
+</div>
+<div style="display: flex; gap: 16px; align-items: flex-start">
+<span style="flex: none; width: 48px; height: 48px; border-radius: 14px; background: rgba(255,255,255,.10); display: flex; align-items: center; justify-content: center"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polygon points="10 8 16 12 10 16 10 8"/></svg></span>
+<div><p style="margin: 0 0 4px; font-size: 16px; font-weight: 600">Watch recordings</p><p style="margin: 0; font-size: 14px; line-height: 1.6; color: rgba(255,255,255,.80)">Review any class again whenever you need it.</p></div>
+</div>
+<div style="display: flex; gap: 16px; align-items: flex-start">
+<span style="flex: none; width: 48px; height: 48px; border-radius: 14px; background: rgba(255,255,255,.10); display: flex; align-items: center; justify-content: center"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/></svg></span>
+<div><p style="margin: 0 0 4px; font-size: 16px; font-weight: 600">Submit homework</p><p style="margin: 0; font-size: 14px; line-height: 1.6; color: rgba(255,255,255,.80)">See what is due and read your teacher's feedback.</p></div>
+</div>
+</div>
+</div>
+
+<p style="margin: 0; font-size: 14px; color: rgba(255,255,255,.75)">Teaching Arabic since 1995 · <a href="#" style="color: #FFFFFF; font-size: 14px">fajr.com</a></p>
+</aside>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":860}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

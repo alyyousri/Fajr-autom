@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Student dashboard — Fajr Online</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&family=Tajawal:wght@500;700;800&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{text-decoration:none}
+.nav-link{color:#334155;font-size:15px;font-weight:500;padding:10px 16px;border-radius:50px}
+.nav-link:hover{background:#F0F4F8;color:#16213E}
+.card-link{color:#C8162D;font-size:14px;font-weight:600}
+.card-link:hover{color:#A01123;text-decoration:underline}
+.course:hover{box-shadow:0 14px 32px rgba(22,33,62,.15)}
+a:focus-visible,button:focus-visible{outline:3px solid #16213E;outline-offset:2px}
+</style>
+</helmet>
+<div style="min-width: 0; background: #FCFCFC; font-family: 'Poppins', system-ui, sans-serif; color: #16213E">
+
+<header style="background: #FFFFFF; border-bottom: 1px solid #E2E8F0">
+<div style="max-width: 1280px; margin: 0 auto; padding: 14px clamp(20px, 4vw, 40px); display: flex; flex-wrap: wrap; align-items: center; gap: 16px 32px; box-sizing: border-box">
+<a href="#" aria-label="Fajr Center for Arabic Language, dashboard" style="display: inline-flex"><img src="/_blob/741fbf77c1a4995e03343a292fbce02e" alt="Fajr Center for Arabic Language" style="height: 44px; width: auto; display: block"></a>
+<nav aria-label="Main" style="display: flex; flex-wrap: wrap; gap: 4px; flex: 1 1 auto">
+<a href="#" class="nav-link" aria-current="page" style="background: rgba(200,22,45,.07); color: #C8162D; font-weight: 600">Dashboard</a>
+<a href="#" class="nav-link">My courses</a>
+<a href="#" class="nav-link">Calendar</a>
+<a href="#" class="nav-link">Recordings</a>
+<a href="#" class="nav-link">Support</a>
+</nav>
+<div style="display: flex; align-items: center; gap: 12px">
+<button type="button" aria-label="Notifications" style="width: 44px; height: 44px; border-radius: 50%; border: 1px solid #E2E8F0; background: #FFFFFF; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#16213E" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg></button>
+<button type="button" style="display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 16px 0 6px; border-radius: 50px; border: 1px solid #E2E8F0; background: #FFFFFF; cursor: pointer; font-family: 'Poppins', sans-serif; font-size: 14px; font-weight: 600; color: #16213E">
+<span aria-hidden="true" style="width: 32px; height: 32px; border-radius: 50%; background: #16213E; color: #FFFFFF; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 600">SN</span>
+[Student name]
+</button>
+</div>
+</div>
+</header>
+
+<main style="max-width: 1280px; margin: 0 auto; padding: clamp(24px, 4vw, 48px) clamp(20px, 4vw, 40px) 64px; box-sizing: border-box; display: flex; flex-direction: column; gap: 40px">
+
+<section aria-labelledby="welcome" style="display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px">
+<div style="display: flex; flex-direction: column; gap: 12px">
+<span style="align-self: flex-start; display: inline-block; padding: 8px 18px; border-radius: 50px; background: rgba(200,22,45,.07); border: 1px solid rgba(200,22,45,.22); color: #C8162D; font-size: 13px; font-weight: 600; letter-spacing: .4px">Student dashboard</span>
+<h1 id="welcome" style="margin: 0; font-family: 'Tajawal', sans-serif; font-weight: 800; font-size: clamp(32px, 4vw, 42px); line-height: 1.15">Welcome back, [Student name]</h1>
+<p style="margin: 0; font-size: 16px; line-height: 1.6; color: #55627A">Here is what is coming up in your Arabic classes.</p>
+</div>
+<p style="margin: 0; display: inline-flex; align-items: center; gap: 8px; padding: 10px 16px; border-radius: 50px; background: #F0F4F8; border: 1px solid #E2E8F0; font-size: 13px; font-weight: 500; color: #334155"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#334155" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>Times shown in [your time zone]</p>
+</section>
+
+<section aria-labelledby="next-class" style="display: flex; flex-wrap: wrap; gap: 32px; align-items: center; justify-content: space-between; padding: clamp(24px, 4vw, 44px); border-radius: 24px; background: linear-gradient(150deg, #1C2B46 0%, #0D1524 100%); color: #FFFFFF; box-shadow: 0 14px 32px rgba(22,33,62,.15)">
+<div style="flex: 1 1 420px; min-width: 0; display: flex; flex-direction: column; gap: 18px">
+<span style="align-self: flex-start; display: inline-flex; align-items: center; gap: 8px; padding: 8px 18px; border-radius: 50px; background: rgba(255,255,255,.10); border: 1px solid rgba(255,255,255,.28); font-size: 13px; font-weight: 600; letter-spacing: .4px"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg>Your next live class</span>
+<h2 id="next-class" style="margin: 0; font-family: 'Tajawal', sans-serif; font-weight: 800; font-size: clamp(28px, 3.4vw, 38px); line-height: 1.2; color: #FFFFFF">[Course name] — Lesson [N]</h2>
+<div style="display: flex; flex-wrap: wrap; gap: 12px 28px; font-size: 15px; color: rgba(255,255,255,.88)">
+<span style="display: inline-flex; align-items: center; gap: 8px"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>[Day], [Date]</span>
+<span style="display: inline-flex; align-items: center; gap: 8px"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>[Start time] – [End time]</span>
+<span style="display: inline-flex; align-items: center; gap: 8px"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>With [Teacher name]</span>
+</div>
+</div>
+<div style="flex: 0 1 300px; display: flex; flex-direction: column; gap: 14px">
+<a href="#" style="display: flex; align-items: center; justify-content: center; gap: 10px; height: 56px; padding: 0 34px; border-radius: 50px; background: linear-gradient(135deg, #C8162D, #A01123); color: #FFFFFF; font-size: 16px; font-weight: 600; box-shadow: 0 10px 25px rgba(200,22,45,.3)"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg>Join class</a>
+<a href="#" style="display: flex; align-items: center; justify-content: center; gap: 10px; height: 56px; padding: 0 34px; border-radius: 50px; border: 2px solid #FFFFFF; color: #FFFFFF; font-size: 16px; font-weight: 600">Add to calendar</a>
+<p style="margin: 0; text-align: center; font-size: 13px; line-height: 1.5; color: rgba(255,255,255,.78)">The Join button becomes active shortly before class starts.</p>
+</div>
+</section>
+
+<section aria-label="At a glance" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 24px">
+
+<article style="display: flex; flex-direction: column; gap: 18px; padding: 28px; border-radius: 16px; background: #FFFFFF; border: 1px solid rgba(22,33,62,.06); box-shadow: 0 14px 32px rgba(22,33,62,.15)">
+<div style="display: flex; align-items: center; gap: 14px">
+<span style="width: 48px; height: 48px; border-radius: 14px; background: rgba(200,22,45,.07); display: flex; align-items: center; justify-content: center"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#C8162D" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/></svg></span>
+<h3 style="margin: 0; font-family: 'Tajawal', sans-serif; font-weight: 800; font-size: 22px">Homework due</h3>
+</div>
+<ul style="margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 14px">
+<li style="display: flex; justify-content: space-between; gap: 12px; align-items: flex-start"><span style="font-size: 15px; font-weight: 500">[Assignment title]<br><span style="font-size: 13px; color: #55627A">[Course name]</span></span><span style="flex: none; padding: 4px 12px; border-radius: 50px; background: rgba(200,22,45,.07); color: #A01123; font-size: 12px; font-weight: 600">Due [date]</span></li>
+<li style="display: flex; justify-content: space-between; gap: 12px; align-items: flex-start"><span style="font-size: 15px; font-weight: 500">[Assignment title]<br><span style="font-size: 13px; color: #55627A">[Course name]</span></span><span style="flex: none; padding: 4px 12px; border-radius: 50px; background: #F0F4F8; color: #334155; font-size: 12px; font-weight: 600">Due [date]</span></li>
+</ul>
+<a href="#" class="card-link" style="margin-top: auto">View all homework</a>
+</article>
+
+<article style="display: flex; flex-direction: column; gap: 18px; padding: 28px; border-radius: 16px; background: #FFFFFF; border: 1px solid rgba(22,33,62,.06); box-shadow: 0 14px 32px rgba(22,33,62,.15)">
+<div style="display: flex; align-items: center; gap: 14px">
+<span style="width: 48px; height: 48px; border-radius: 14px; background: rgba(22,33,62,.07); display: flex; align-items: center; justify-content: center"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#16213E" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polygon points="10 8 16 12 10 16 10 8"/></svg></span>
+<h3 style="margin: 0; font-family: 'Tajawal', sans-serif; font-weight: 800; font-size: 22px">Latest recordings</h3>
+</div>
+<ul style="margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 14px">
+<li style="display: flex; justify-content: space-between; gap: 12px; align-items: flex-start"><span style="font-size: 15px; font-weight: 500">[Course name] — Lesson [N]<br><span style="font-size: 13px; color: #55627A">[Date] · [Duration]</span></span><a href="#" class="card-link" style="flex: none">Watch</a></li>
+<li style="display: flex; justify-content: space-between; gap: 12px; align-items: flex-start"><span style="font-size: 15px; font-weight: 500">[Course name] — Lesson [N]<br><span style="font-size: 13px; color: #55627A">[Date] · [Duration]</span></span><a href="#" class="card-link" style="flex: none">Watch</a></li>
+</ul>
+<a href="#" class="card-link" style="margin-top: auto">All recordings</a>
+</article>
+
+<article style="display: flex; flex-direction: column; gap: 18px; padding: 28px; border-radius: 16px; background: #FFFFFF; border: 1px solid rgba(22,33,62,.06); box-shadow: 0 14px 32px rgba(22,33,62,.15)">
+<div style="display: flex; align-items: center; gap: 14px">
+<span style="width: 48px; height: 48px; border-radius: 14px; background: rgba(212,188,110,.25); display: flex; align-items: center; justify-content: center"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#16213E" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m3 11 18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/></svg></span>
+<h3 style="margin: 0; font-family: 'Tajawal', sans-serif; font-weight: 800; font-size: 22px">Announcements</h3>
+</div>
+<ul style="margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 14px">
+<li style="font-size: 15px; font-weight: 500; line-height: 1.5">[Announcement headline]<br><span style="font-size: 13px; font-weight: 400; color: #55627A">[Teacher or office] · [Date]</span></li>
+<li style="font-size: 15px; font-weight: 500; line-height: 1.5">[Announcement headline]<br><span style="font-size: 13px; font-weight: 400; color: #55627A">[Teacher or office] · [Date]</span></li>
+</ul>
+<a href="#" class="card-link" style="margin-top: auto">All announcements</a>
+</article>
+
+</section>
+
+<section aria-labelledby="week" style="display: flex; flex-direction: column; gap: 20px">
+<div style="display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px">
+<h2 id="week" style="margin: 0; font-family: 'Tajawal', sans-serif; font-weight: 800; font-size: 28px">This week</h2>
+<a href="#" class="card-link">Open calendar</a>
+</div>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px">
+<div style="padding: 16px; border-radius: 16px; background: #FFFFFF; border: 1px solid #E2E8F0; min-height: 92px"><p style="margin: 0 0 8px; font-size: 13px; font-weight: 600; color: #55627A">Mon</p><p style="margin: 0; font-size: 13px; color: #55627A">No class</p></div>
+<div style="padding: 16px; border-radius: 16px; background: #16213E; color: #FFFFFF; min-height: 92px"><p style="margin: 0 0 8px; font-size: 13px; font-weight: 600; color: rgba(255,255,255,.8)">Tue · Today</p><p style="margin: 0; font-size: 14px; font-weight: 600">[Time]</p><p style="margin: 2px 0 0; font-size: 13px; color: rgba(255,255,255,.8)">[Course name]</p></div>
+<div style="padding: 16px; border-radius: 16px; background: #FFFFFF; border: 1px solid #E2E8F0; min-height: 92px"><p style="margin: 0 0 8px; font-size: 13px; font-weight: 600; color: #55627A">Wed</p><p style="margin: 0; font-size: 13px; color: #55627A">No class</p></div>
+<div style="padding: 16px; border-radius: 16px; background: #FFFFFF; border: 1px solid rgba(200,22,45,.22); min-height: 92px"><p style="margin: 0 0 8px; font-size: 13px; font-weight: 600; color: #A01123">Thu</p><p style="margin: 0; font-size: 14px; font-weight: 600">[Time]</p><p style="margin: 2px 0 0; font-size: 13px; color: #55627A">[Course name]</p></div>
+<div style="padding: 16px; border-radius: 16px; background: #FFFFFF; border: 1px solid #E2E8F0; min-height: 92px"><p style="margin: 0 0 8px; font-size: 13px; font-weight: 600; color: #55627A">Fri</p><p style="margin: 0; font-size: 13px; color: #55627A">No class</p></div>
+<div style="padding: 16px; border-radius: 16px; background: #FFFFFF; border: 1px solid #E2E8F0; min-height: 92px"><p style="margin: 0 0 8px; font-size: 13px; font-weight: 600; color: #55627A">Sat</p><p style="margin: 0; font-size: 13px; color: #55627A">No class</p></div>
+<div style="padding: 16px; border-radius: 16px; background: #FFFFFF; border: 1px solid #E2E8F0; min-height: 92px"><p style="margin: 0 0 8px; font-size: 13px; font-weight: 600; color: #55627A">Sun</p><p style="margin: 0; font-size: 13px; color: #55627A">No class</p></div>
+</div>
+</section>
+
+<section aria-labelledby="courses" style="display: flex; flex-direction: column; gap: 20px">
+<div style="display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px">
+<h2 id="courses" style="margin: 0; font-family: 'Tajawal', sans-serif; font-weight: 800; font-size: 28px">My courses</h2>
+<a href="#" class="card-link">View all courses</a>
+</div>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 24px">
+
+<a href="#" class="course" style="display: flex; flex-direction: column; border-radius: 16px; overflow: hidden; background: #FFFFFF; border: 1px solid rgba(22,33,62,.06); color: #16213E; transition: box-shadow .2s">
+<div style="height: 140px; background: linear-gradient(150deg, #1C2B46 0%, #0D1524 100%); display: flex; align-items: flex-end; padding: 18px"><span style="padding: 6px 14px; border-radius: 50px; background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.28); color: #FFFFFF; font-size: 12px; font-weight: 600; letter-spacing: .4px">Level [1]</span></div>
+<div style="padding: 22px; display: flex; flex-direction: column; gap: 14px">
+<h3 style="margin: 0; font-family: 'Tajawal', sans-serif; font-weight: 800; font-size: 22px; line-height: 1.25">[Course name]</h3>
+<p style="margin: 0; font-size: 14px; color: #55627A">With [Teacher name]</p>
+<div>
+<div role="img" aria-label="Course progress, sample" style="height: 8px; border-radius: 50px; background: #E2E8F0; overflow: hidden"><div style="width: 40%; height: 100%; border-radius: 50px; background: linear-gradient(135deg, #C8162D, #A01123)"></div></div>
+<p style="margin: 8px 0 0; font-size: 13px; color: #55627A">[X] of [Y] lessons completed</p>
+</div>
+</div>
+</a>
+
+<a href="#" class="course" style="display: flex; flex-direction: column; border-radius: 16px; overflow: hidden; background: #FFFFFF; border: 1px solid rgba(22,33,62,.06); color: #16213E; transition: box-shadow .2s">
+<div style="height: 140px; background: linear-gradient(150deg, #A01123 0%, #C8162D 100%); display: flex; align-items: flex-end; padding: 18px"><span style="padding: 6px 14px; border-radius: 50px; background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.4); color: #FFFFFF; font-size: 12px; font-weight: 600; letter-spacing: .4px">Level [2]</span></div>
+<div style="padding: 22px; display: flex; flex-direction: column; gap: 14px">
+<h3 style="margin: 0; font-family: 'Tajawal', sans-serif; font-weight: 800; font-size: 22px; line-height: 1.25">[Course name]</h3>
+<p style="margin: 0; font-size: 14px; color: #55627A">With [Teacher name]</p>
+<div>
+<div role="img" aria-label="Course progress, sample" style="height: 8px; border-radius: 50px; background: #E2E8F0; overflow: hidden"><div style="width: 65%; height: 100%; border-radius: 50px; background: linear-gradient(135deg, #C8162D, #A01123)"></div></div>
+<p style="margin: 8px 0 0; font-size: 13px; color: #55627A">[X] of [Y] lessons completed</p>
+</div>
+</div>
+</a>
+
+<a href="#" class="course" style="display: flex; flex-direction: column; border-radius: 16px; overflow: hidden; background: #FFFFFF; border: 1px solid rgba(22,33,62,.06); color: #16213E; transition: box-shadow .2s">
+<div style="height: 140px; background: linear-gradient(150deg, #2A3B5C 0%, #16213E 100%); display: flex; align-items: flex-end; padding: 18px"><span style="padding: 6px 14px; border-radius: 50px; background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.28); color: #FFFFFF; font-size: 12px; font-weight: 600; letter-spacing: .4px">Level [3]</span></div>
+<div style="padding: 22px; display: flex; flex-direction: column; gap: 14px">
+<h3 style="margin: 0; font-family: 'Tajawal', sans-serif; font-weight: 800; font-size: 22px; line-height: 1.25">[Course name]</h3>
+<p style="margin: 0; font-size: 14px; color: #55627A">With [Teacher name]</p>
+<div>
+<div role="img" aria-label="Course progress, sample" style="height: 8px; border-radius: 50px; background: #E2E8F0; overflow: hidden"><div style="width: 15%; height: 100%; border-radius: 50px; background: linear-gradient(135deg, #C8162D, #A01123)"></div></div>
+<p style="margin: 8px 0 0; font-size: 13px; color: #55627A">[X] of [Y] lessons completed</p>
+</div>
+</div>
+</a>
+
+</div>
+</section>
+
+</main>
+
+<footer style="background: #0D1524; color: #FFFFFF">
+<div style="max-width: 1280px; margin: 0 auto; padding: 40px clamp(20px, 4vw, 40px); box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 20px 32px">
+<img src="/_blob/2a46773f67e84d3b56c12d40251ebf24" alt="Fajr Center for Arabic Language" style="height: 44px; width: auto; display: block">
+<p style="margin: 0; font-size: 14px; line-height: 1.7; color: rgba(255,255,255,.8)">Need help? <a href="#" style="color: #FFFFFF; font-weight: 600">info@fajr.com</a> · <a href="#" style="color: #FFFFFF; font-weight: 600">Back to fajr.com</a></p>
+</div>
+</footer>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1900}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>
