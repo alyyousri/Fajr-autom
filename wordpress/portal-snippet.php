@@ -1531,25 +1531,26 @@ body.login .fajr-help{border-radius:16px!important;border-left:5px solid var(--f
 font-size:14px!important;padding:16px 18px!important}
 body.login .fajr-help strong{color:var(--fl-navy)}
 body.login .language-switcher{display:none}
-.fajr-login-side{display:none}
+body.login .fajr-login-side{display:none}
 @media (max-width:600px){body.login h1 a{width:170px;height:78px}body.login #login{padding-top:4vh}}
 @media (min-width:960px){
 body.login{display:flex;justify-content:flex-end;padding-left:42%;box-sizing:border-box}
-.fajr-login-side{position:fixed;left:0;top:0;bottom:0;width:42%;box-sizing:border-box;padding:60px;display:flex;flex-direction:column;
+body.login .fajr-login-side{position:fixed;left:0;top:0;bottom:0;width:42%;box-sizing:border-box;padding:60px;display:flex;flex-direction:column;
 justify-content:space-between;color:#fff;border-right:6px solid var(--fl-red);
 background:radial-gradient(circle at 85% 90%,rgba(186,52,58,.55),transparent 45%),radial-gradient(circle at 10% 0,rgba(255,255,255,.08),transparent 40%),var(--fl-navy)}
-.fajr-login-side img{width:230px;height:auto}
-.fajr-login-side h2{font:800 52px/1.15 Tajawal,sans-serif;margin:0 0 18px;color:#fff}
-.fajr-login-side p{font:500 21px/1.6 Tajawal,sans-serif;margin:0;opacity:.85;max-width:440px}
-.fajr-login-side ul{list-style:none;margin:28px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:10px}
-.fajr-login-side li{background:rgba(255,255,255,.12);border-radius:999px;padding:7px 16px;font:500 16px Tajawal,sans-serif}
-.fajr-login-side small{font:400 14px Tajawal,sans-serif;opacity:.6}
+body.login .fajr-login-side img{width:230px;height:auto}
+body.login .fajr-login-side h2{font:800 52px/1.15 Tajawal,sans-serif;margin:0 0 18px;color:#fff}
+body.login .fajr-login-side p{font:500 21px/1.6 Tajawal,sans-serif;margin:0;opacity:.85;max-width:440px}
+body.login .fajr-login-side ul{list-style:none;margin:28px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:10px}
+body.login .fajr-login-side li{background:rgba(255,255,255,.12);border-radius:999px;padding:7px 16px;font:500 16px Tajawal,sans-serif}
+body.login .fajr-login-side small{font:400 14px Tajawal,sans-serif;opacity:.6}
 body.login #login{margin:auto;padding:6vh 0}
 }';
 }
-add_action('login_enqueue_scripts', function () {
+// login_head (أولوية متأخرة) عشان التنسيق ييجي بعد login.min.css بتاع ووردبريس اللي بيصفّر الـ padding
+add_action('login_head', function () {
     echo '<style id="fajr-login">' . fajr_login_css() . '</style>';
-});
+}, 99);
 add_action('login_header', function () {
     echo '<aside class="fajr-login-side" aria-hidden="true"><img src="' . esc_url(FAJR_LOGIN_LOGO_WHITE) . '" alt="">'
         . '<div><h2>Student Portal</h2><p>Your classes, grades, invoices and payments: everything you need at Fajr, in one place.</p>'
