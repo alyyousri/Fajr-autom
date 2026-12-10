@@ -170,6 +170,11 @@ one-colour silhouette (navy on light): short hair for boys, shoulder-length hair
 
 ## "Student Portal" button and login
 
+- **Branded login page** (plugin 1.5.0): `wp-login.php` (log in, create an account, forgot password) uses the centre's
+  colours, the Tajawal font and the Fajr logo, which links to the home page. On computers a navy side panel describes
+  the portal. Change the logos with `define('FAJR_LOGIN_LOGO', '…')` (colour) and `define('FAJR_LOGIN_LOGO_WHITE', '…')`
+  (white, side panel).
+
 - `[fajr_portal_button]` shows a "Student Portal" button in the site's style (`[fajr_portal_button label="…"]` for
   another text). Or add a normal button/menu link to the portal page (e.g. Blocksy header builder → *Button*).
 - A visitor who is not logged in and opens the portal page is sent to the WordPress login screen, which shows a
