@@ -180,5 +180,54 @@ class PortalLinkTests(WebhookTestCase):
             self.assertEqual(self.start().get_json()["message"], "email_failed")
 
 
+
+class PortalAdminTests(WebhookTestCase):
+    """صفحة الإضافة في لوحة التحكم: البحث بكود الطالب وتعديل إيميله في Odoo (للمديرين بس)"""
+
+    def setUp(self):
+        super().setUp()
+        self.emails, self.writes = [], []
+        self.child = dict(CHILD)
+        models = mock.Mock()
+        models.execute_kw.side_effect = lambda db, uid, pw, model, method, args, kw=None: self.writes.append((model, method, args))
+        patches = [
+            mock.patch.object(A, "PORTAL_SECRET", SECRET),
+            mock.patch.object(A.odoo_service, "_get_connection", return_value=(1, models)),
+            mock.patch.object(A, "_resolve_link_code", lambda m, uid, code: [{"id": 9, A.odoo_service.STUDENT_CODE_FIELD: CHILD["code"]}]),
+            mock.patch.object(A, "find_students_for_portal", lambda email, code=None: [dict(self.child)] if code == CHILD["code"] else []),
+            mock.patch.object(A, "send_email", lambda to, name, subject, body, team_copy=True: self.emails.append((to, body)) or True),
+        ]
+        for patcher in patches:
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def post(self, path, body, admin=True):
+        return self.client.post(path, json=body, headers={"X-Portal-Token": P.create_portal_token(SECRET, "admin@fajr.com", 1, admin=admin)})
+
+    def test_a_student_token_cannot_use_the_admin_endpoints(self):
+        for path in ("/portal/admin/student", "/portal/admin/email"):
+            with self.subTest(path=path):
+                response = self.post(path, {"code": CHILD["code"], "email": "new@example.com"}, admin=False)
+                self.assertEqual(response.status_code, 403)
+        self.assertEqual(self.writes, [])
+
+    def test_lookup_by_serial_shows_the_odoo_email(self):
+        body = self.post("/portal/admin/student", {"code": "037526"}).get_json()
+        self.assertEqual(body["status"], "ok")
+        self.assertEqual((body["student"]["code"], body["student"]["email"]), (CHILD["code"], "laila@example.com"))
+
+    def test_change_email_writes_odoo_and_tells_the_new_email(self):
+        body = self.post("/portal/admin/email", {"code": CHILD["code"], "email": " New@Example.com "}).get_json()
+        self.assertEqual(body["status"], "updated")
+        self.assertEqual(self.writes, [("op.student", "write", [[9], {"email": "new@example.com"}])])
+        self.assertEqual(self.emails[0][0], "new@example.com")
+        self.assertIn(CHILD["code"], self.emails[0][1])
+
+    def test_same_email_or_unknown_code_changes_nothing(self):
+        self.assertEqual(self.post("/portal/admin/email", {"code": CHILD["code"], "email": "laila@example.com"}).get_json()["status"], "unchanged")
+        self.assertEqual(self.post("/portal/admin/email", {"code": "XX-1", "email": "a@b.com"}).status_code, 404)
+        self.assertEqual(self.post("/portal/admin/email", {"code": CHILD["code"], "email": "not-an-email"}).status_code, 400)
+        self.assertEqual((self.writes, self.emails), ([], []))
+
 if __name__ == "__main__":
     unittest.main()

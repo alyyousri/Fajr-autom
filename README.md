@@ -5,18 +5,32 @@
 Automated student registration for the **Online** department of Fajr Online Arabic Language Center.
 Connects the WordPress admission form (Fluent Forms) → Flask webhook → Odoo + Moodle LMS + Brevo email.
 
-**On-site submissions are ignored** (the on-site department follows them up manually).
+**On-site submissions** create the student in Odoo only (no Moodle), in the branch chosen on the form, and email the
+student code. See [On-site registration](#on-site-registration).
 
 ## Flow
 1. Student fills the admission form on WordPress.
 2. WPCode sends a webhook to Flask (`POST /webhook`, header `X-Webhook-Token`) – the snippet lives in [`wordpress/`](wordpress/README.md).
-3. `study_mode = On-site` → ignored (`{"status": "skipped"}`). Missing/unknown `study_mode` → `400`.
+3. `study_mode = On-site` → Odoo only (see [On-site registration](#on-site-registration)). Missing/unknown
+   `study_mode` → `400`.
 4. Flask creates (or finds) the student in Odoo.
 5. Flask looks the student up in Moodle:
    - already registered → sends an "already registered" email with a one-click "forgot your password" link
      (see [Password reset](#password-reset-for-returning-students));
    - new → creates the account (random password, forced change at first login),
      enrols in the placement course, adds to the Male/Female group, and sends the welcome email via Brevo.
+
+## On-site registration
+
+- The branch comes from the form (`branch`: `NCR` / `HAY8` / `DOK` / `MAD`). From abroad with no branch → Nasr City.
+  No known branch → `skipped`, and the department registers the student by hand.
+- The student is created in Odoo with that branch (the code follows the branch), the nationality, the address and the
+  form's files (`ir.attachment`). The welcome email carries the student code. No Moodle account.
+- **Same email, different student** (decided 2026-12-13): an on-site submission matches an existing Odoo student only
+  when the email **and** the person match: the first name (and last name when both have one) or the Arabic name, and
+  the birth date when both have one. Otherwise a new student with a new code is created on the same email (brothers
+  and sisters on a parent's email). Their welcome email says the email is already used, and the Student Portal shows a
+  button for each student on the email. Online registration still matches by email alone (one Moodle account per email).
 
 ## Webhook contract
 
@@ -41,7 +55,8 @@ Responses (always JSON):
 | 200 | `success` | everything done |
 | 200 | `exists` | student already in Moodle |
 | 200 | `partial` | account created but something failed – see `warnings` (`odoo_failed`, `enrol_failed`, `group_failed`, `gender_unknown`, `email_failed`) |
-| 200 | `skipped` | on-site submission |
+| 200 | `onsite` | on-site student created (or found) in Odoo, no Moodle |
+| 200 | `skipped` | on-site submission without a known branch (`onsite_branch_missing`): handled manually |
 | 400 | `error` | bad input or Moodle rejected the user (`study_mode_missing`, `study_mode_unrecognized`, `moodle_create_failed`, …) |
 | 403 / 503 | | wrong secret / secret not configured |
 | 502 | `error` | Moodle unreachable (nothing was created there) |

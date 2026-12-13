@@ -181,7 +181,7 @@ function fajr_portal_b64($raw) {
  * نفس خوارزمية portal_tokens.py:
  *   body = base64url(json)   signature = base64url(HMAC-SHA256(body, HMAC-SHA256("fajr-portal-v1", secret)))
  */
-function fajr_portal_token($secret, $email, $user_id, $ttl, $now = null, $code = '', $linked = array()) {
+function fajr_portal_token($secret, $email, $user_id, $ttl, $now = null, $code = '', $linked = array(), $admin = false) {
     $payload = array(
         'e' => strtolower(trim((string) $email)),
         'u' => (int) $user_id,
@@ -194,6 +194,9 @@ function fajr_portal_token($secret, $email, $user_id, $ttl, $now = null, $code =
     $linked = array_values(array_unique(array_filter(array_map('trim', array_map('strval', (array) $linked)))));
     if ($linked) {
         $payload['l'] = array_slice($linked, 0, 20);
+    }
+    if ($admin) {
+        $payload['a'] = 1; // مدير (صفحة الإضافة في لوحة التحكم): الخدمة بترفض طلبات الإدارة من غيرها
     }
     $body = fajr_portal_b64(json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
     $key = hash_hmac('sha256', 'fajr-portal-v1', $secret, true);
@@ -250,6 +253,43 @@ function fajr_portal_request(WP_User $user, $path, $body = null, $wanted = '') {
         fajr_portal_log('Server error (HTTP ' . $code . '): ' . $data['status']);
     }
     return array($code, $data);
+}
+
+/** طلب من صفحة الإدارة للخدمة (توكن عليه علامة المدير). لمستخدمي edit_users بس */
+function fajr_portal_admin_call($path, $body) {
+    $admin = wp_get_current_user();
+    if (!current_user_can('edit_users') || !fajr_portal_secret_ok()) {
+        return array(0, array('status' => 'error'));
+    }
+    $token = fajr_portal_token(FAJR_PORTAL_SECRET, $admin->user_email, $admin->ID, FAJR_PORTAL_TOKEN_TTL, null, '', array(), true);
+    $response = wp_remote_post(fajr_portal_service_url($path), array('timeout' => 20, 'body' => wp_json_encode($body),
+        'headers' => array('X-Portal-Token' => $token, 'Accept' => 'application/json', 'Content-Type' => 'application/json')));
+    if (is_wp_error($response)) {
+        fajr_portal_log('Admin request failed: ' . $response->get_error_message());
+        return array(0, array('status' => 'error'));
+    }
+    $data = json_decode(wp_remote_retrieve_body($response), true);
+    return array((int) wp_remote_retrieve_response_code($response), is_array($data) && isset($data['status']) ? $data : array('status' => 'error'));
+}
+
+/** حساب ووردبريس بالإيميل، ولو مش موجود بيتعمل ويوصله رابط تعيين كلمة المرور. بيرجع (user_id, اتعمل دلوقتي؟) */
+function fajr_portal_account_for_email($email) {
+    $user = get_user_by('email', $email);
+    if ($user) {
+        return array((int) $user->ID, false);
+    }
+    $login = sanitize_user($email, true);
+    for ($i = 2; username_exists($login); $i++) {
+        $login = sanitize_user($email, true) . '-' . $i;
+    }
+    $user_id = wp_insert_user(array('user_login' => $login, 'user_email' => $email, 'display_name' => $login,
+        'user_pass' => wp_generate_password(32, true, true), 'role' => get_option('default_role', 'subscriber')));
+    if (is_wp_error($user_id)) {
+        fajr_portal_log('Admin: WordPress account NOT created (' . $user_id->get_error_code() . ')');
+        return array(0, false);
+    }
+    wp_new_user_notification($user_id, null, 'user');
+    return array((int) $user_id, true);
 }
 
 /** بيرجع array('status' => ..., ...) من الخدمة، أو status=error لو فيه مشكلة. $wanted = كود الطالب المطلوب عرضه */
@@ -1327,7 +1367,8 @@ function fajr_portal_admin_accounts() {
         . '<input type="hidden" name="tab" value="accounts"><input type="search" name="q" value="' . esc_attr($q) . '" '
         . 'placeholder="Account email or student code" style="min-width:320px"> <button class="button">Search</button></form>';
     if ($q === '') {
-        echo '<p>Search an account by email, or a student code, to see the students linked to it and remove a wrong link.</p>';
+        echo '<p>Search an account by email to see its students and remove a wrong link. Search a student code (or its number) '
+            . 'to see its email in Odoo, link it to another account, or change its email in Odoo.</p>';
         return;
     }
     $users = array();
@@ -1337,15 +1378,31 @@ function fajr_portal_admin_accounts() {
             $users[] = $found;
         }
     } else {
-        $users = get_users(array('meta_query' => array('relation' => 'OR',
+        $student = fajr_portal_admin_student_card($q);
+        if ($student && $student['email'] !== '') {
+            $by_email = get_user_by('email', $student['email']);
+            if ($by_email) {
+                $users[] = $by_email;
+            }
+        }
+        $more = get_users(array('meta_query' => array('relation' => 'OR',
             array('key' => FAJR_LINKED_CODES_META, 'value' => $q, 'compare' => 'LIKE'),
             array('key' => FAJR_STUDENT_CODE_META, 'value' => $q, 'compare' => 'LIKE'),
             array('key' => 'fajr_students', 'value' => $q, 'compare' => 'LIKE')), 'number' => 20));
+        $users = array_merge($users, $more);
+        $seen = array();
+        $users = array_values(array_filter($users, function ($u) use (&$seen) {
+            if (isset($seen[$u->ID])) {
+                return false;
+            }
+            return $seen[$u->ID] = true;
+        }));
     }
     if (!$users) {
-        echo '<p>No account found.</p>';
+        echo '<p>No account on the website shows this student yet.</p>';
         return;
     }
+    echo '<h2 style="margin-top:24px">Accounts that show it</h2>';
     foreach ($users as $user) {
         $linked = fajr_linked_codes_of($user->ID);
         $students = get_user_meta($user->ID, 'fajr_students', true);
@@ -1374,6 +1431,108 @@ function fajr_portal_admin_accounts() {
             . ') and reload the students on the next visit</label></p><p><button class="button button-primary">Save</button></p></form></div>';
     }
 }
+
+/** بطاقة الطالب من Odoo (بحث بالكود في تبويب Accounts) + ربطه بإيميل حساب تاني + تعديل إيميله في Odoo. بترجع الطالب أو null */
+function fajr_portal_admin_student_card($q) {
+    list($http, $data) = fajr_portal_admin_call('/portal/admin/student', array('code' => $q));
+    if ($data['status'] === 'not_found') {
+        echo '<p>No student with this code in Odoo.</p>';
+        return null;
+    }
+    if ($data['status'] === 'several' && !empty($data['students'])) {
+        echo '<p>Several students end with this number. Pick one:</p><ul>';
+        foreach ($data['students'] as $st) {
+            echo '<li><a href="' . esc_url(admin_url('admin.php?page=fajr-portal&tab=accounts&q=' . rawurlencode($st['code']))) . '">'
+                . esc_html($st['code']) . '</a> - ' . esc_html($st['name']) . '</li>';
+        }
+        echo '</ul>';
+        return null;
+    }
+    if ($data['status'] !== 'ok' || empty($data['student']['code'])) {
+        echo '<div class="notice notice-error"><p>Odoo could not be reached right now. Try again in a minute.</p></div>';
+        return null;
+    }
+    $st = $data['student'];
+    $code = (string) $st['code'];
+    $hidden = '<input type="hidden" name="code" value="' . esc_attr($code) . '"><input type="hidden" name="name" value="' . esc_attr($st['name']) . '">';
+    echo '<div class="card" style="max-width:780px"><h2>' . esc_html($st['name']) . ' <code>' . esc_html($code) . '</code></h2>'
+        . '<p><b>Email in Odoo:</b> ' . ($st['email'] !== '' ? esc_html($st['email']) : '<i>none</i>') . '</p>'
+        . '<h3>Link to another account (Odoo does not change)</h3>'
+        . '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field('fajr_portal_admin_link', '_wpnonce', true, false)
+        . '<input type="hidden" name="action" value="fajr_portal_admin_link">' . $hidden
+        . '<input type="email" name="email" required placeholder="account email" style="min-width:280px"> '
+        . '<button class="button">Link</button><p class="description">The student shows in this account\'s portal. No account with '
+        . 'this email: one is created and gets a link to set its password. The email is told which student was added.</p></form>'
+        . '<h3>Change the email in Odoo</h3>'
+        . '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" onsubmit="return confirm(\'Change this student\\\'s email in Odoo?\')">'
+        . wp_nonce_field('fajr_portal_admin_email', '_wpnonce', true, false)
+        . '<input type="hidden" name="action" value="fajr_portal_admin_email">' . $hidden
+        . '<input type="email" name="email" required placeholder="new email" style="min-width:280px"> '
+        . '<button class="button button-primary">Change in Odoo</button><p class="description">The student then shows in the account '
+        . 'of the new email, and no longer in the old one (unless linked there). Moodle is not changed. The new email gets a '
+        . 'message with the student code.</p></form></div>';
+    return $st;
+}
+
+function fajr_portal_admin_back($code, $message) {
+    wp_safe_redirect(admin_url('admin.php?page=fajr-portal&tab=accounts&q=' . rawurlencode($code) . '&done=' . rawurlencode($message)));
+    exit;
+}
+
+/** ربط الطالب بحساب إيميل تاني من غير ما Odoo يتغير */
+function fajr_portal_admin_link() {
+    if (!current_user_can('edit_users') || !check_admin_referer('fajr_portal_admin_link')) {
+        wp_die('Not allowed');
+    }
+    $code = isset($_POST['code']) ? sanitize_text_field(wp_unslash($_POST['code'])) : '';
+    $name = isset($_POST['name']) ? sanitize_text_field(wp_unslash($_POST['name'])) : '';
+    $email = isset($_POST['email']) ? sanitize_email(wp_unslash($_POST['email'])) : '';
+    if ($code === '' || !is_email($email)) {
+        fajr_portal_admin_back($code, 'Please write a valid email.');
+    }
+    list($user_id, $created) = fajr_portal_account_for_email($email);
+    if (!$user_id) {
+        fajr_portal_admin_back($code, 'The account could not be created. See the debug log.');
+    }
+    $codes = fajr_linked_codes_of($user_id);
+    $codes[] = $code;
+    update_user_meta($user_id, FAJR_LINKED_CODES_META, array_slice(array_values(array_unique($codes)), -20));
+    delete_user_meta($user_id, 'fajr_students_at');
+    if (function_exists('wp_mail')) {
+        wp_mail($email, 'Fajr Student Portal: student added',
+            "The student " . ($name !== '' ? $name . ' ' : '') . "(" . $code . ") was added to your account on fajr.com.\n"
+            . "Open the Student Portal: " . fajr_portal_page_url() . "\n"
+            . ($created ? "You will receive another email to set the password of your account.\n" : '')
+            . "Questions? Write to info@fajr.com\n");
+    }
+    fajr_portal_log('Admin ' . get_current_user_id() . ' linked a student to WordPress user ' . $user_id . ($created ? ' (new account)' : ''));
+    fajr_portal_admin_back($code, 'Linked' . ($created ? ': a new account was created and emailed.' : ' and the account was emailed.'));
+}
+add_action('admin_post_fajr_portal_admin_link', 'fajr_portal_admin_link');
+
+/** تعديل إيميل الطالب في Odoo (الخدمة بتبعت إشعار للإيميل الجديد). مالوش حساب على الموقع = بيتعمله */
+function fajr_portal_admin_email() {
+    if (!current_user_can('edit_users') || !check_admin_referer('fajr_portal_admin_email')) {
+        wp_die('Not allowed');
+    }
+    $code = isset($_POST['code']) ? sanitize_text_field(wp_unslash($_POST['code'])) : '';
+    $email = isset($_POST['email']) ? strtolower(sanitize_email(wp_unslash($_POST['email']))) : '';
+    if ($code === '' || !is_email($email)) {
+        fajr_portal_admin_back($code, 'Please write a valid email.');
+    }
+    list($http, $data) = fajr_portal_admin_call('/portal/admin/email', array('code' => $code, 'email' => $email));
+    if ($data['status'] === 'unchanged') {
+        fajr_portal_admin_back($code, 'This is already the email in Odoo.');
+    }
+    if ($data['status'] !== 'updated') {
+        fajr_portal_admin_back($code, $data['status'] === 'not_found' ? 'The student was not found in Odoo.' : 'Odoo could not be updated right now. Nothing was changed.');
+    }
+    list($user_id, $created) = fajr_portal_account_for_email($email);
+    fajr_portal_log('Admin ' . get_current_user_id() . ' changed a student email in Odoo' . ($created ? ' (new WordPress account ' . $user_id . ')' : ''));
+    fajr_portal_admin_back($code, 'Email changed in Odoo' . (!empty($data['warnings']) ? ', but the notification email could not be sent.' : ' and the new email was told.')
+        . ($created ? ' A website account was created for it.' : ''));
+}
+add_action('admin_post_fajr_portal_admin_email', 'fajr_portal_admin_email');
 
 function fajr_portal_admin_decide() {
     $id = isset($_POST['id']) ? sanitize_key(wp_unslash($_POST['id'])) : '';

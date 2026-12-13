@@ -230,6 +230,45 @@ def find_student_by_email(email):
     return existing[0] if existing else None
 
 
+def _norm_name(value):
+    return " ".join(str(value or "").lower().split())
+
+
+def _same_person(row, form_data):
+    """
+    هل سجل Odoo ده هو نفس الطالب اللي في الفورم؟ (قرار صاحب المشروع 2026-12-13: نفس الإيميل ببيانات مختلفة
+    = طالب جديد، زي إخوات بإيميل ولي الأمر). الاسم الأول (والأخير لو موجود في الاتنين) أو الاسم العربي لازم يطابق،
+    وتاريخ الميلاد لو موجود في الاتنين لازم يطابق كمان.
+    """
+    first, last = _norm_name(form_data.get("first_name")), _norm_name(form_data.get("last_name"))
+    arabic = _norm_name(form_data.get("arabic_name"))
+    row_last = _norm_name(row.get("last_name"))
+    same_name = bool(first) and first == _norm_name(row.get("first_name")) and (not last or not row_last or last == row_last)
+    if arabic and arabic == _norm_name(row.get("arabic_name")):
+        same_name = True
+    birth, row_birth = _normalize_date(form_data.get("birth_date")), row.get("birth_date") or False
+    if birth and row_birth:
+        return same_name and str(row_birth)[:10] == birth
+    return same_name
+
+
+def find_same_student(email, form_data):
+    """
+    أونسايت: طلاب الإيميل ده في Odoo، وأنهي واحد فيهم هو نفس طالب الفورم.
+    بيرجع (السجل المطابق أو None، عدد طلاب الإيميل)
+    """
+    uid, models = _get_connection()
+    rows = models.execute_kw(
+        ODOO_DB, uid, ODOO_PASSWORD,
+        "op.student", "search_read",
+        [[["email", "=ilike", _ilike_exact(email)]]],
+        {"fields": ["id", "first_name", "last_name", "arabic_name", "birth_date", "email", STUDENT_CODE_FIELD], "limit": 20},
+    )
+    rows = [row for row in rows if str(row.get("email") or "").strip().lower() == email]
+    match = next((row for row in rows if _same_person(row, form_data)), None)
+    return match, len(rows)
+
+
 # سطر الاستثناء داخل الـ traceback اللي Odoo بيرجعه، زي: psycopg2.IntegrityError: ... أو TypeError: ... (من غير اسم موديول)
 _EXCEPTION_LINE = re.compile(r"^(?:[A-Za-z_]\w*\.)*[A-Z]\w*(?:Error|Exception|Fault|Warning)\b.*$")
 
@@ -268,8 +307,17 @@ def create_odoo_student(form_data):
         if not email or not first_name:
             return {"success": False, "error": "email أو first_name مفقودين"}
 
-        # تجنب تكرار الطالب لو موجود بالفعل
-        existing = find_student_by_email(email)
+        onsite_branch = str(form_data.get("onsite_branch") or "").strip().upper()
+        if onsite_branch and onsite_branch not in ONSITE_BRANCH_IDS:
+            return {"success": False, "error": "unknown on-site branch"}
+
+        # تجنب تكرار الطالب لو موجود بالفعل. أونلاين: بالإيميل (حساب Moodle واحد لكل إيميل).
+        # أونسايت: بالإيميل + نفس البيانات، فطالب تاني على نفس الإيميل (أخ مثلا) بيتعمل طالب جديد بكود جديد
+        siblings = 0
+        if onsite_branch:
+            existing, siblings = find_same_student(email, form_data)
+        else:
+            existing = find_student_by_email(email)
         if existing:
             logger.info("Odoo: student already exists id=%s", existing["id"])
             return {
@@ -278,6 +326,8 @@ def create_odoo_student(form_data):
                 "gr_no": existing.get(STUDENT_CODE_FIELD) or "",
                 "already_existed": True,
             }
+        if siblings:
+            logger.info("Odoo: %s other student(s) already use this email - creating a new student", siblings)
 
         # الجنس إلزامي في op.student (NOT NULL). لو ناقص أو مش مفهوم، Odoo هيرفض الإنشاء
         # وبيكتب بيانات الطالب في رسالة الخطأ، فبنوقف هنا برسالة واضحة بدل ما نحاول
@@ -290,10 +340,6 @@ def create_odoo_student(form_data):
             return {"success": False, "error": "gender missing or unrecognized"}
 
         full_name = arabic_name or f"{first_name} {last_name}".strip()
-
-        onsite_branch = str(form_data.get("onsite_branch") or "").strip().upper()
-        if onsite_branch and onsite_branch not in ONSITE_BRANCH_IDS:
-            return {"success": False, "error": "unknown on-site branch"}
 
         student_vals = {
             "first_name": first_name,
@@ -346,6 +392,7 @@ def create_odoo_student(form_data):
             "odoo_student_id": student_id,
             "gr_no": gr_no,
             "already_existed": False,
+            "shared_email": bool(siblings),
         }
 
     except xmlrpc.client.Fault as e:
