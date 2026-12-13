@@ -461,7 +461,7 @@ def _public_odoo(odoo_result):
 ONSITE_BRANCH_NAMES = {"NCR": "Nasr City", "HAY8": "Hay El Thamen (8th District)", "DOK": "Dokki", "MAD": "Maadi"}
 
 
-def _onsite_body(first_name, student_code, branch):
+def _onsite_body(first_name, student_code, branch, shared_email=False):
     return f"""
     {_WRAP_OPEN}
         <h2>Hello {html.escape(first_name)},</h2>
@@ -470,11 +470,20 @@ def _onsite_body(first_name, student_code, branch):
         {_student_code_html(student_code)}
         <p>Our team at the branch will contact you soon to complete your registration
         (placement test, class schedule and fees).</p>
-        <p>You will also receive an email to set the password of your account on
-        <a href="https://fajr.com/student-portal/">fajr.com</a>: there you can follow your classes, results and invoices.</p>
+        {_onsite_account_html(shared_email)}
         <p>If you have any questions, contact us at info@fajr.com</p>
     </div>
     """
+
+
+def _onsite_account_html(shared_email):
+    if shared_email:
+        # طالب تاني على نفس الإيميل (أخ مثلا): الحساب على الموقع موجود، والطالب الجديد بيظهر فيه بزر باسمه
+        return ("<p>This email address is already used by another student at Fajr. Log in to your account on "
+                "<a href=\"https://fajr.com/student-portal/\">fajr.com</a> with this email: each student has their own "
+                "button at the top of the Student Portal. No account yet? You will receive an email to set its password.</p>")
+    return ("<p>You will also receive an email to set the password of your account on "
+            "<a href=\"https://fajr.com/student-portal/\">fajr.com</a>: there you can follow your classes, results and invoices.</p>")
 
 
 _ATTACHMENT_NAME_RE = re.compile(r"^[\w .()\-]{1,80}\.(jpe?g|png|webp|gif|pdf|heic)$", re.I)
@@ -533,7 +542,7 @@ def _register_onsite(data, first_name, last_name, arabic_name, mobile, email, bi
             _schedule_odoo_retry(email, student, 1)
     code = odoo_result.get("gr_no") or ""
     if odoo_result.get("success") and not odoo_result.get("already_existed"):
-        if not send_email(email, first_name, "Welcome to Fajr Center - your registration", _onsite_body(first_name, code, branch)):
+        if not send_email(email, first_name, "Welcome to Fajr Center - your registration", _onsite_body(first_name, code, branch, odoo_result.get("shared_email"))):
             warnings.append("email_failed")
     status = "onsite" if odoo_result.get("success") else "partial"
     return _response(status, warnings, None, odoo_result)

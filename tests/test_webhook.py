@@ -234,6 +234,14 @@ class StudyModeTests(WebhookTestCase):
         self.assertEqual(response.get_json()["reason"], "onsite_branch_missing")
         self.odoo.assert_not_called()
 
+    def test_onsite_second_student_on_a_shared_email_gets_their_own_code_email(self):
+        self.odoo.return_value = dict(self.odoo.return_value, shared_email=True)
+        self.send(study_mode="On-site", branch="NCR")
+        mail = str(FakeMailAPI.sent[0])
+        self.assertIn("FM-2005-NCR-001634", mail)
+        self.assertIn("already used by another student", mail)
+        self.assertNotIn("You will also receive an email to set the password", mail)
+
     def test_onsite_existing_student_gets_no_new_email(self):
         self.odoo.return_value = dict(self.odoo.return_value, already_existed=True)
         response = self.send(study_mode="On-site", branch="NCR")
@@ -1030,7 +1038,7 @@ class OdooServiceTests(unittest.TestCase):
     def test_onsite_student_gets_the_chosen_branch_and_no_category(self):
         models = mock.Mock()
         models.execute_kw.side_effect = [65700, [{O.STUDENT_CODE_FIELD: "FM-2026-فجر الحي الثامن-001"}]]
-        with mock.patch.object(O, "find_student_by_email", return_value=None), \
+        with mock.patch.object(O, "find_same_student", return_value=(None, 0)), \
                 mock.patch.object(O, "_get_connection", return_value=(1, models)):
             result = O.create_odoo_student({"first_name": "Mona", "email": "m@x.com", "gender": "Female",
                                             "onsite_branch": "hay8"})
@@ -1043,6 +1051,42 @@ class OdooServiceTests(unittest.TestCase):
         with mock.patch.object(O, "find_student_by_email", return_value=None):
             bad = O.create_odoo_student({"first_name": "M", "email": "m@x.com", "gender": "f", "onsite_branch": "PARIS"})
         self.assertFalse(bad["success"])
+
+    def test_same_person_needs_the_same_name_and_birth_date(self):
+        row = {"first_name": "Omar", "last_name": "Hassan", "arabic_name": "عمر حسن", "birth_date": "2014-03-02"}
+        self.assertTrue(O._same_person(row, {"first_name": " omar ", "last_name": "HASSAN", "birth_date": "02/03/2014"}))
+        self.assertFalse(O._same_person(row, {"first_name": "Amira", "last_name": "Hassan", "birth_date": "2014-03-02"}))
+        self.assertFalse(O._same_person(row, {"first_name": "Omar", "last_name": "Hassan", "birth_date": "2016-05-01"}))
+        self.assertTrue(O._same_person(row, {"first_name": "Omer", "arabic_name": "عمر  حسن"}))  # الاسم العربي يكفي
+        self.assertTrue(O._same_person(dict(row, birth_date=False), {"first_name": "Omar", "birth_date": "2016-05-01"}))
+
+    def test_onsite_same_email_with_other_details_is_a_new_student(self):
+        models = mock.Mock()
+
+        def execute(db, uid, pw, model, method, args, kwargs=None):
+            if (model, method) == ("op.student", "search_read"):
+                return [{"id": 5, "first_name": "Amira", "last_name": "Hassan", "arabic_name": False,
+                         "birth_date": "2012-01-10", "email": "Parent@x.com", O.STUDENT_CODE_FIELD: "FM-1"}]
+            if (model, method) == ("op.student", "create"):
+                return 66000
+            if (model, method) == ("op.student", "read"):
+                return [{O.STUDENT_CODE_FIELD: "FM-2"}]
+            return 1
+        models.execute_kw.side_effect = execute
+        with mock.patch.object(O, "_get_connection", return_value=(1, models)), \
+                mock.patch.object(O, "find_student_by_email", side_effect=AssertionError("on-site must not match by email alone")):
+            sibling = O.create_odoo_student({"first_name": "Omar", "last_name": "Hassan", "email": "parent@x.com",
+                                             "gender": "m", "birth_date": "2014-03-02", "onsite_branch": "NCR"})
+            again = O.create_odoo_student({"first_name": "Amira", "last_name": "Hassan", "email": "parent@x.com",
+                                           "gender": "f", "birth_date": "10/01/2012", "onsite_branch": "NCR"})
+        self.assertEqual((sibling["gr_no"], sibling["already_existed"], sibling["shared_email"]), ("FM-2", False, True))
+        self.assertEqual((again["gr_no"], again["already_existed"]), ("FM-1", True))
+
+    def test_online_still_matches_by_email_alone(self):
+        with mock.patch.object(O, "find_student_by_email", return_value={"id": 7, O.STUDENT_CODE_FIELD: "C1"}), \
+                mock.patch.object(O, "find_same_student", side_effect=AssertionError("online keeps one student per email")):
+            result = O.create_odoo_student({"first_name": "Other", "email": "a@b.com", "gender": "m"})
+        self.assertTrue(result["already_existed"])
 
     def test_nationality_address_and_files_are_saved_on_the_new_student(self):
         models = mock.Mock()
@@ -1060,7 +1104,7 @@ class OdooServiceTests(unittest.TestCase):
                 return [{O.STUDENT_CODE_FIELD: "FM-2026-NCR-1"}]
             return 1
         models.execute_kw.side_effect = execute
-        with mock.patch.object(O, "find_student_by_email", return_value=None), \
+        with mock.patch.object(O, "find_same_student", return_value=(None, 0)), \
                 mock.patch.object(O, "_get_connection", return_value=(1, models)):
             O.create_odoo_student({"first_name": "Amina", "email": "a@x.com", "gender": "Female", "onsite_branch": "NCR",
                                    "nationality": "NG", "address": {"street": "12 St", "city": "Cairo", "state": "Giza"},
