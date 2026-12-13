@@ -209,6 +209,15 @@ or the full code. Confirmation, 3 tries each, nothing from the student's file is
 - *Accounts*: search an account email or a student code, see the students shown, remove a code added by
   confirmation or approval, or forget the saved code. Students whose Odoo email is the account's email always show:
   fix the email in Odoo. The saved code is not sent to the service, so a corrected Odoo email unlinks the student.
+- *Accounts* by **student code** (or its number; plugin 1.6.0): a card with the student's name and **email in Odoo**,
+  the accounts that show the student, and two actions:
+  - **Link to another account**: adds the code to that email's account without changing Odoo. No account with that
+    email: one is created and gets a link to set its password. The email is told which student was added.
+  - **Change the email in Odoo** (`op.student`, so its contact too): the student then shows in the new email's account
+    and no longer in the old one (unless linked there). The service emails the new address with the student code; an
+    account is created for it if there is none. **Moodle is not changed.**
+  Both call the service with a token carrying the admin flag (`a`), which WordPress adds only for users who can edit
+  users; the service refuses its `/portal/admin/*` endpoints without it.
 
 - All students on the account's email (e.g. siblings) are shown as **capsules** at the top of the portal; the active
   one is filled in, the others are links (`?fajr_student=<code>`).

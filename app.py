@@ -1275,6 +1275,99 @@ def portal_link_confirm():
 # =====================================================================
 # مدفوعات ووردبريس -> Odoo (مسودات للمحاسب)
 # =====================================================================
+# ===== صفحة الإضافة في لوحة تحكم ووردبريس (للمديرين بس): البحث بكود الطالب وتعديل إيميله في Odoo =====
+def _admin_claims():
+    """توكن البوابة + علامة المدير "a" (ووردبريس بيحطها لمستخدمي edit_users بس)"""
+    claims, error = _portal_claims()
+    if error:
+        return None, error
+    if claims.get("a") not in (1, True):
+        logger.warning("Portal admin: a token without the admin flag was refused (wp user %s)", claims["u"])
+        return None, _portal_json({"status": "forbidden"}, 403)
+    return claims, None
+
+
+def _admin_student(code):
+    """طالب واحد بكوده الكامل بالظبط، أو None"""
+    matches = find_students_for_portal("", code=code)
+    return matches[0] if len(matches) == 1 else None
+
+
+def _email_changed_body(name, code, new_email):
+    return f"""{_WRAP_OPEN}
+        <h2>Fajr Student Portal</h2>
+        <p>The email address of <b>{html.escape(name)}</b> at Fajr Center for Arabic Language was changed to
+        <b>{html.escape(new_email)}</b>.</p>
+        {_student_code_html(code)}
+        <p>Log in to the <a href="https://fajr.com/student-portal/">Student Portal</a> with this email to see the student's
+        classes, results and invoices. No account yet? You will receive an email to set its password.</p>
+        <p>If you did not ask for this change, contact us at info@fajr.com</p>
+    </div>
+    """
+
+
+@app.route("/portal/admin/student", methods=["POST"])
+def portal_admin_student():
+    """البحث بكود الطالب (أو المسلسل بس): الاسم والإيميل في Odoo والفرع. أكتر من طالب = قايمة يختار منها المدير"""
+    claims, error = _admin_claims()
+    if error:
+        return error
+    typed = re.sub(r"\s+", " ", _s((request.get_json(silent=True) or {}).get("code")))[:80]
+    if len(typed) < 3:
+        return _portal_json({"status": "error", "message": "bad_code"}, 400)
+    try:
+        uid, models = odoo_service._get_connection()
+        rows = _resolve_link_code(models, uid, typed)
+        codes = [row[odoo_service.STUDENT_CODE_FIELD] for row in rows if row.get(odoo_service.STUDENT_CODE_FIELD)][:10]
+        students = [item for c in codes for item in find_students_for_portal("", code=c)]
+    except Exception as exc:
+        logger.error("Portal admin: Odoo lookup failed (%s)", type(exc).__name__)
+        return _portal_json({"status": "error", "message": "unavailable"}, 503)
+    if not students:
+        return _portal_json({"status": "not_found"})
+    found = [{key: item.get(key) or "" for key in ("code", "name", "email", "branch")} for item in students[:10]]
+    if len(found) > 1:
+        return _portal_json({"status": "several", "students": found})
+    return _portal_json({"status": "ok", "student": found[0]})
+
+
+@app.route("/portal/admin/email", methods=["POST"])
+def portal_admin_email():
+    """
+    تعديل إيميل الطالب في Odoo (op.student، ومعاه الـ partner بتاعه). Moodle مابيتغيرش (قرار صاحب المشروع 2026-12-13).
+    الإيميل الجديد بيوصله إشعار فيه الكود.
+    """
+    claims, error = _admin_claims()
+    if error:
+        return error
+    data = request.get_json(silent=True) or {}
+    code, new_email = _s(data.get("code"))[:80], _s(data.get("email")).lower()[:120]
+    if not code or not EMAIL_RE.match(new_email):
+        return _portal_json({"status": "error", "message": "bad_input"}, 400)
+    try:
+        student = _admin_student(code)
+        if not student:
+            return _portal_json({"status": "not_found"}, 404)
+        if student["email"] == new_email:
+            return _portal_json({"status": "unchanged"})
+        uid, models = odoo_service._get_connection()
+        models.execute_kw(odoo_service.ODOO_DB, uid, odoo_service.ODOO_PASSWORD, "op.student", "write",
+                          [[student["odoo_id"]], {"email": new_email}])
+    except Exception as exc:
+        logger.error("Portal admin: Odoo email update failed (%s)", type(exc).__name__)
+        return _portal_json({"status": "error", "message": "unavailable"}, 503)
+    logger.info("Portal admin: wp admin %s changed the email of Odoo student %s (%s -> %s)",
+                claims["u"], student["odoo_id"], _mask_email(student["email"]), _mask_email(new_email))
+    warnings = []
+    if not send_email(new_email, student["name"], "Fajr Student Portal: your email was updated",
+                      _email_changed_body(student["name"], student["code"], new_email)):
+        warnings.append("email_failed")
+    body = {"status": "updated", "code": student["code"], "name": student["name"]}
+    if warnings:
+        body["warnings"] = warnings
+    return _portal_json(body)
+
+
 @app.route("/payments/webhook", methods=["POST"])
 def payments_webhook():
     """
