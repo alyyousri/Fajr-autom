@@ -318,6 +318,8 @@ class WordPressAccountTests(unittest.TestCase):
             "$GLOBALS['meta']['stored'] = $fajr_qp_store($data, 4);\n"
             "$GLOBALS['meta']['pay_for'] = $fajr_ff_render_pay_for(array('attributes' => array('name' => 'pay_for'), 'settings' => array()), $form);\n"
             "$GLOBALS['meta']['bad'] = $fajr_qp_validate(array(), array('qp_code_1' => '', 'amount_1' => '50'), $form, array());\n"
+            "$GLOBALS['meta']['email'] = $fajr_qp_render_email(array('attributes' => array('name' => 'Customer_email'), "
+            "'settings' => array('container_class' => 'fajr-hidden')), $form);\n"
         )
         meta = out["meta"]
         self.assertEqual(meta["login"], [])
@@ -327,6 +329,7 @@ class WordPressAccountTests(unittest.TestCase):
         self.assertEqual(meta["stored"]["fajr_channel"], "quick")
         self.assertIn("fajr-hidden", meta["pay_for"]["settings"]["container_class"])
         self.assertIn("student code", meta["bad"]["qp_code_1"]["fajr_qp"])
+        self.assertNotIn("fajr-hidden", meta["email"]["settings"]["container_class"])  # الزائر لازم يكتب إيميله
 
     def test_other_forms_do_not_require_login(self):
         meta = self.payment_form(logged_in=False, form_id=5)

@@ -2106,6 +2106,19 @@ $fajr_qp_render_fields = function ($data, $form = null) {
     }
     return $data;
 };
+// خانة الإيميل في فورم الدفع مخفية (fajr-hidden) وبتتملا من حساب الطالب. الزائر مالوش حساب: لازم يشوفها ويكتبها،
+// وإلا الفورم بيرفض الدفع بخطأ "This field is required" على خانة مش ظاهرة (الزرار يبان كأنه مابيشتغلش)
+$fajr_qp_render_email = function ($data, $form = null) {
+    if (is_array($data) && fajr_qp_mode($form) && isset($data['settings']['container_class'])
+        && strpos((string) $data['settings']['container_class'], 'fajr-hidden') !== false) {
+        $data['settings']['container_class'] = trim(str_replace('fajr-hidden', '', (string) $data['settings']['container_class']));
+        $data['settings']['help_message'] = 'Your email: the payment receipt is sent here.';
+    }
+    return $data;
+};
+add_filter('fluentform/rendering_field_data_input_email', $fajr_qp_render_email, 15, 2);
+add_filter('fluentform_rendering_field_data_input_email', $fajr_qp_render_email, 15, 2);
+
 foreach (array('input_text', 'input_checkbox') as $fajr_qp_type) {
     add_filter('fluentform/rendering_field_data_' . $fajr_qp_type, $fajr_qp_render_fields, 15, 2);
     add_filter('fluentform_rendering_field_data_' . $fajr_qp_type, $fajr_qp_render_fields, 15, 2);
