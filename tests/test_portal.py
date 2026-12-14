@@ -117,7 +117,9 @@ class PortalEndpointTests(WebhookTestCase):
         self.invoices = mock.Mock(return_value=INVOICES)
         self.fees = mock.Mock(return_value=FEES)
         self.results = mock.Mock(return_value=RESULTS)
+        self.credit = mock.Mock(return_value=[{"currency": "EGP", "amount": 2000.0}])
         for patcher in (
+            mock.patch.object(A.odoo_service, "get_student_credit", self.credit),
             mock.patch.object(A, "PORTAL_SECRET", SECRET),
             mock.patch.object(A, "find_students_for_portal", self.find_students),
             mock.patch.object(A, "find_students_by_codes", self.find_by_codes),
@@ -145,6 +147,8 @@ class PortalEndpointTests(WebhookTestCase):
         self.assertEqual(data["enrollments"], ENROLLMENTS)
         self.assertEqual(data["invoices"], INVOICES)
         self.assertEqual(data["upcoming_fees"], FEES)
+        self.assertEqual(data["credit"], [{"currency": "EGP", "amount": 2000.0}])
+        self.credit.assert_called_once_with(STUDENT["partner_id"])
         self.assertEqual(data["results"], RESULTS)
         self.results.assert_called_once_with(7)
         self.invoices.assert_called_once_with(7, 70)
@@ -380,6 +384,19 @@ class OdooPortalLookupTests(unittest.TestCase):
             {"course": "Quran", "batch": "", "start_date": None, "end_date": None, "study_type": None, "timing": "",
              "classroom": "", "teacher": ""},
         ])
+
+    def test_credit_sums_unapplied_receivable_credits_per_currency(self):
+        rows = [{"amount_residual": -2000.0, "amount_residual_currency": 0.0, "currency_id": False, "company_currency_id": [1, "EGP"]},
+                {"amount_residual": -500.5, "amount_residual_currency": 0.0, "currency_id": False, "company_currency_id": [1, "EGP"]},
+                {"amount_residual": -5400.0, "amount_residual_currency": -100.0, "currency_id": [2, "USD"], "company_currency_id": [1, "EGP"]}]
+        models = mock.Mock()
+        models.execute_kw.return_value = rows
+        with mock.patch.object(O, "_get_connection", return_value=(1, models)):
+            self.assertEqual(O.get_student_credit(90), [{"currency": "EGP", "amount": 2500.5}, {"currency": "USD", "amount": 100.0}])
+            self.assertEqual(O.get_student_credit(None), [])
+        domain = models.execute_kw.call_args[0][5][0]
+        self.assertIn(["reconciled", "=", False], domain)
+        self.assertIn(["parent_state", "=", "posted"], domain)
 
     def test_upcoming_fees_are_the_draft_fee_lines(self):
         self.models.execute_kw.return_value = [{"id": 1, "product_id": [4, "Level 2"], "amount": 100, "date": "2026-12-01",

@@ -1003,13 +1003,14 @@ def portal_me():
     if students:
         record = next((item for item in students if item["code"] and item["code"] == wanted), students[0])
     student = {key: record.get(key) for key in ("name", "code", "category", "gender", "branch")} if record else None
-    odoo_sections = {"enrollments": None, "results": None, "invoices": None, "upcoming_fees": None}
+    odoo_sections = {"enrollments": None, "results": None, "invoices": None, "upcoming_fees": None, "credit": None}
     if record:
         loaders = {
             "enrollments": lambda: get_student_enrollments(record["odoo_id"]),
             "results": lambda: get_student_results(record["odoo_id"]),
             "invoices": lambda: get_student_invoices(record["odoo_id"], record.get("partner_id")),
             "upcoming_fees": lambda: get_student_upcoming_fees(record["odoo_id"]),
+            "credit": lambda: odoo_service.get_student_credit(record.get("partner_id")),
         }
         for name, load in loaders.items():
             try:
@@ -1019,7 +1020,7 @@ def portal_me():
                 if "odoo" not in unavailable:
                     unavailable.append("odoo")
     elif students is not None:
-        odoo_sections = {"enrollments": [], "results": [], "invoices": [], "upcoming_fees": []}
+        odoo_sections = {"enrollments": [], "results": [], "invoices": [], "upcoming_fees": [], "credit": []}
 
     # Moodle مافيهوش كود الطالب: بندور بإيميل الطالب في Odoo (اللي اتعمل بيه حساب Moodle)، وإلا بإيميل ووردبريس
     moodle_email = (record.get("email") if record else "") or email

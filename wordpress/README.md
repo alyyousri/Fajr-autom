@@ -162,6 +162,9 @@ one-colour silhouette (navy on light): short hair for boys, shoulder-length hair
 - **My classes** (replaces the *Classes* page / wpDataTables Excel): the student's current and upcoming groups from
   Odoo (`op.batch`: level, time slot, classroom, teacher, dates), with *Ongoing* / *Starts …*. Finished groups move
   to *Study history*.
+- **Credit on your account** (plugin 1.8.0): money on the student's account not yet applied to an invoice (posted,
+  unreconciled receivable lines with a credit balance, per currency) shows as a tile. Drafts do not count, so a new
+  online payment shows once the accountant posts it. The category is no longer shown next to the student code.
 - Grades: Odoo grades are mostly between 100 and 200 (not out of 100), so they are shown as plain numbers. Set the
   maximum to show `155.5 / 200`: `define('FAJR_PORTAL_GRADE_MAX', 200);`.
 - **Service requests** (plugin 1.4.0): a button next to *Pay fees*, with the same document icon as the portal video.
