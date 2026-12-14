@@ -42,6 +42,8 @@ function username_exists($login) {
 }
 function wp_generate_password() { return 'x'; }
 function get_option($k, $d = false) { return isset($GLOBALS['opts'][$k]) ? $GLOBALS['opts'][$k] : $d; }
+function get_transient($k) { return isset($GLOBALS['tr'][$k]) ? $GLOBALS['tr'][$k] : false; }
+function set_transient($k, $v, $t = 0) { $GLOBALS['tr'][$k] = $v; return true; }
 function wp_insert_user($data) {
     $u = (object) array('ID' => 100 + count($GLOBALS['users']), 'user_email' => $data['user_email'],
                         'user_login' => $data['user_login'], 'role' => $data['role']);
@@ -297,6 +299,34 @@ class WordPressAccountTests(unittest.TestCase):
     def test_payment_form_refuses_an_account_that_is_not_a_student(self):
         meta = self.payment_form(logged_in=True, portal_reply={"status": "not_linked"})
         self.assertIn("not linked", meta["errors"]["student_code"]["fajr_login"])
+
+    def test_payment_form_with_code_fields_is_open_to_visitors(self):
+        # فورم 4 فيه خانات qp_code_: الزائر مايترفضش، بيكتب الكود، والتوزيع بيتحفظ بعلامة الدفع السريع
+        snippet = os.path.join(ROOT, "wordpress", "portal-snippet.php")
+        found = {"status": "ok", "code": "FM-2026-DOK-000456", "name": "O*** H***", "branch": "DOK"}
+        out = self.run_php(
+            "function wp_login_url($r) { return 'https://fajr.com/wp-login.php'; } function wp_unslash($v) { return $v; }\n"
+            "function esc_url_raw($u) { return $u; }\n"
+            "$GLOBALS['logged_in'] = false;\n"
+            "$GLOBALS['tr']['fajr_qp_fields_4'] = 'yes';\n"
+            f"$GLOBALS['tr']['fajr_qp_' . md5('000456')] = json_decode({json.dumps(json.dumps(found))}, true);\n"
+            f"require {snippet!r};\n"
+            "$form = (object) array('id' => 4);\n"
+            "$data = array('qp_code_1' => '000456', 'amount_1' => '150', 'branch_1' => '', 'qp_code_2' => '', 'amount_2' => '');\n"
+            "$GLOBALS['meta']['login'] = $fajr_ff_validate(array(), $data, $form, array());\n"
+            "$GLOBALS['meta']['quick'] = $fajr_qp_validate(array(), $data, $form, array());\n"
+            "$GLOBALS['meta']['stored'] = $fajr_qp_store($data, 4);\n"
+            "$GLOBALS['meta']['pay_for'] = $fajr_ff_render_pay_for(array('attributes' => array('name' => 'pay_for'), 'settings' => array()), $form);\n"
+            "$GLOBALS['meta']['bad'] = $fajr_qp_validate(array(), array('qp_code_1' => '', 'amount_1' => '50'), $form, array());\n"
+        )
+        meta = out["meta"]
+        self.assertEqual(meta["login"], [])
+        self.assertEqual(meta["quick"], [])
+        self.assertEqual(json.loads(meta["stored"]["fajr_allocations"]),
+                         [{"student_code": "FM-2026-DOK-000456", "amount": 150, "branch": "DOK"}])
+        self.assertEqual(meta["stored"]["fajr_channel"], "quick")
+        self.assertIn("fajr-hidden", meta["pay_for"]["settings"]["container_class"])
+        self.assertIn("student code", meta["bad"]["qp_code_1"]["fajr_qp"])
 
     def test_other_forms_do_not_require_login(self):
         meta = self.payment_form(logged_in=False, form_id=5)
