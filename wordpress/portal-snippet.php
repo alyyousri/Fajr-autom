@@ -181,7 +181,7 @@ function fajr_portal_b64($raw) {
  * نفس خوارزمية portal_tokens.py:
  *   body = base64url(json)   signature = base64url(HMAC-SHA256(body, HMAC-SHA256("fajr-portal-v1", secret)))
  */
-function fajr_portal_token($secret, $email, $user_id, $ttl, $now = null, $code = '', $linked = array(), $admin = false) {
+function fajr_portal_token($secret, $email, $user_id, $ttl, $now = null, $code = '', $linked = array(), $admin = false, $quick = false) {
     $payload = array(
         'e' => strtolower(trim((string) $email)),
         'u' => (int) $user_id,
@@ -197,6 +197,9 @@ function fajr_portal_token($secret, $email, $user_id, $ttl, $now = null, $code =
     }
     if ($admin) {
         $payload['a'] = 1; // مدير (صفحة الإضافة في لوحة التحكم): الخدمة بترفض طلبات الإدارة من غيرها
+    }
+    if ($quick) {
+        $payload['q'] = 1; // الدفع السريع من غير تسجيل دخول: بيقدر يسأل عن كود طالب بس
     }
     $body = fajr_portal_b64(json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
     $key = hash_hmac('sha256', 'fajr-portal-v1', $secret, true);
@@ -1045,8 +1048,8 @@ function fajr_ff_login_message() {
 
 // قبل الدفع (Fluent Forms بيتحقق قبل ما يروح لـ Stripe): مفيش دخول أو حساب مش مربوط = مرفوض برسالة
 $fajr_ff_validate = function ($errors, $formData = array(), $form = null, $fields = array()) {
-    if (!fajr_ff_login_required($form)) {
-        return $errors;
+    if (!fajr_ff_login_required($form) || fajr_qp_form($form)) {
+        return $errors; // فورم فيه الدفع السريع: من غير دخول، الكود بيتأكد في $fajr_qp_validate
     }
     if (fajr_ff_code_linking_now() === '') {
         $errors = is_array($errors) ? $errors : array();
@@ -1175,7 +1178,8 @@ add_action('template_redirect', function () {
         exit;
     }
     $page = is_page() ? get_queried_object() : null;
-    if ($page && isset($page->post_name) && in_array($page->post_name, fajr_portal_login_required_slugs(), true)) {
+    if ($page && isset($page->post_name) && in_array($page->post_name, fajr_portal_login_required_slugs(), true)
+        && !fajr_qp_open_payment()) {
         wp_safe_redirect(wp_login_url(get_permalink($page)));
         exit;
     }
@@ -1784,6 +1788,14 @@ add_filter('do_shortcode_tag', function ($output, $tag, $attr = array()) {
         || !fajr_ff_login_required((int) $attr['id'])) {
         return $output;
     }
+    if (fajr_qp_form((int) $attr['id'])) {
+        // الدفع السريع: الفورم بيظهر، وفوقه تذكير إن الدخول بيظهّر الطلاب لوحدهم
+        return '<div class="fajr-pay-login-hint" style="max-width:640px;margin:0 auto 18px;padding:12px 16px;background:#fff;'
+            . 'border:1px solid rgba(37,42,81,.12);border-inline-start:4px solid #252A51;border-radius:14px;color:#252A51;'
+            . 'font-family:Tajawal,sans-serif;font-size:15px">Have a Student Portal account? <a href="'
+            . esc_url(wp_login_url(fajr_portal_payment_url() !== '' ? fajr_portal_payment_url() : home_url('/'))) . '" style="color:#BA343A;'
+            . 'font-weight:700">Log in</a> and your students appear by themselves. Or pay below with the student code.</div>' . $output;
+    }
     return fajr_ff_login_card();
 }, 20, 3);
 
@@ -1840,6 +1852,9 @@ $fajr_ff_render_pay_for = function ($data, $form = null) {
     if (!is_array($data) || !isset($data['attributes']['name']) || $data['attributes']['name'] !== FAJR_FF_PAY_FOR_FIELD
         || !fajr_ff_login_required($form)) {
         return $data;
+    }
+    if (fajr_qp_mode($form)) {
+        return fajr_ff_hide_field($data); // من غير دخول (أو حساب من غير طلاب): خانات الكود بدل الاختيار
     }
     $students = fajr_ff_account_students();
     if (!isset($data['settings']) || !is_array($data['settings'])) {
@@ -1901,7 +1916,7 @@ add_filter('fluentform_rendering_field_data_custom_payment_component', $fajr_ff_
 
 // خانة الفرع: "Branch for <اسم الطالب>" والاختيارات من fajr_ff_branches()
 $fajr_ff_render_branch = function ($data, $form = null) {
-    if (!is_array($data) || !isset($data['attributes']['name']) || !fajr_ff_login_required($form)) {
+    if (!is_array($data) || !isset($data['attributes']['name']) || (!fajr_ff_login_required($form) && !fajr_qp_form($form))) {
         return $data;
     }
     $name = (string) $data['attributes']['name'];
@@ -1925,6 +1940,8 @@ $fajr_ff_render_branch = function ($data, $form = null) {
         $data['attributes']['value'] = $current;
         $data['settings']['help_message'] = 'Your branch on record: ' . $branches[$current]
             . '. Change it only if this payment is for another branch.';
+    } elseif (fajr_qp_mode($form)) {
+        $data['settings']['help_message'] = 'Filled in from the student code. Change it only if this payment is for another branch.';
     } else {
         $data['settings']['help_message'] = 'The branch this payment is for.';
     }
@@ -2002,7 +2019,7 @@ function fajr_ff_details_text($allocations) {
 }
 
 $fajr_ff_validate_pay_for = function ($errors, $formData = array(), $form = null, $fields = array()) {
-    if (!fajr_ff_login_required($form) || !is_user_logged_in()) {
+    if (!fajr_ff_login_required($form) || !is_user_logged_in() || fajr_qp_mode($form)) {
         return $errors; // التحقق من الدخول في $fajr_ff_validate
     }
     $allocations = fajr_ff_allocations($formData);
@@ -2016,8 +2033,248 @@ add_filter('fluentform/validation_errors', $fajr_ff_validate_pay_for, 11, 4);
 add_filter('fluentform_validation_errors', $fajr_ff_validate_pay_for, 11, 4);
 
 // عند الحفظ: الأكواد الحقيقية للطلاب اللي اتدفع لهم (سنيبت المدفوعات بيقراها بعد ما الدفع يتم)
+// ===== الدفع السريع من غير تسجيل دخول (فورم 9): الكود + الاسم مخفي للتأكيد، لحد 4 طلاب في دفعة واحدة =====
+// فورمات الدفع اللي بتقبل الدفع السريع. بتشتغل بس لما الفورم فيه خانات qp_code_ فعلا، فلحد ما تتضاف لفورم 4
+// يفضل زي ما هو (لازم دخول). فورم 4 بالخانات = فورم واحد: المسجل دخوله يختار طلابه، وغيره يكتب الكود
+if (!defined('FAJR_QP_FORM_IDS')) {
+    define('FAJR_QP_FORM_IDS', '4,9');
+}
+if (!defined('FAJR_QP_CODE_PREFIX')) {
+    define('FAJR_QP_CODE_PREFIX', 'qp_code_'); // qp_code_1 .. qp_code_4، ومعاها amount_N و branch_N زي فورم 4
+}
+if (!defined('FAJR_QP_SLOTS')) {
+    define('FAJR_QP_SLOTS', 4);
+}
+
+function fajr_qp_form($form) {
+    $id = is_object($form) && isset($form->id) ? (int) $form->id : (int) $form;
+    if ($id <= 0 || !in_array($id, array_map('intval', array_filter(array_map('trim', explode(',', FAJR_QP_FORM_IDS)))), true)) {
+        return false;
+    }
+    return fajr_qp_has_fields($id);
+}
+
+/** الفورم فيه خانة qp_code_1؟ (من جدول Fluent Forms، محفوظة 5 دقايق) */
+function fajr_qp_has_fields($id) {
+    static $known = array();
+    if (isset($known[$id])) {
+        return $known[$id];
+    }
+    $cached = get_transient('fajr_qp_fields_' . $id);
+    if ($cached !== false) {
+        return $known[$id] = ($cached === 'yes');
+    }
+    global $wpdb;
+    $fields = $wpdb ? (string) $wpdb->get_var($wpdb->prepare("SELECT form_fields FROM {$wpdb->prefix}fluentform_forms WHERE id = %d", $id)) : '';
+    $known[$id] = strpos($fields, '"' . FAJR_QP_CODE_PREFIX . '1"') !== false;
+    set_transient('fajr_qp_fields_' . $id, $known[$id] ? 'yes' : 'no', 5 * MINUTE_IN_SECONDS);
+    return $known[$id];
+}
+
+/** فورم الدفع ده للمسجل دخوله بطلابه (pay_for)؟ وإلا (فورم سريع) الدافع بيكتب الكود */
+function fajr_ff_account_mode($form) {
+    return fajr_ff_login_required($form) && is_user_logged_in() && fajr_ff_account_students();
+}
+
+function fajr_qp_mode($form) {
+    return fajr_qp_form($form) && !fajr_ff_account_mode($form);
+}
+
+/** صفحة الدفع مفتوحة من غير دخول؟ (فورم الدفع الأساسي بقى فيه الدفع السريع) */
+function fajr_qp_open_payment() {
+    foreach (array_map('intval', explode(',', (string) FAJR_FF_LOGIN_REQUIRED_FORM_IDS)) as $id) {
+        if ($id > 0 && fajr_qp_form($id)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+function fajr_ff_hide_field($data) {
+    if (!isset($data['settings']) || !is_array($data['settings'])) {
+        $data['settings'] = array();
+    }
+    $data['settings']['container_class'] = trim((isset($data['settings']['container_class']) ? $data['settings']['container_class'] : '') . ' fajr-hidden');
+    return $data;
+}
+
+// خانات الكود (qp_*) بتستخبى عن المسجل دخوله اللي طلابه ظاهرين في pay_for
+$fajr_qp_render_fields = function ($data, $form = null) {
+    if (is_array($data) && isset($data['attributes']['name']) && strpos((string) $data['attributes']['name'], 'qp_') === 0
+        && fajr_qp_form($form) && fajr_ff_account_mode($form)) {
+        return fajr_ff_hide_field($data);
+    }
+    return $data;
+};
+foreach (array('input_text', 'input_checkbox') as $fajr_qp_type) {
+    add_filter('fluentform/rendering_field_data_' . $fajr_qp_type, $fajr_qp_render_fields, 15, 2);
+    add_filter('fluentform_rendering_field_data_' . $fajr_qp_type, $fajr_qp_render_fields, 15, 2);
+}
+
+/** سؤال الخدمة عن كود: array(status, code, name (مخفي), branch). النتيجة بتتحفظ 10 دقايق */
+function fajr_qp_lookup_code($typed) {
+    $typed = trim(preg_replace('/\s+/u', ' ', (string) $typed));
+    if (function_exists('mb_strlen') ? mb_strlen($typed) < 3 : strlen($typed) < 3) {
+        return array('status' => 'not_found');
+    }
+    $key = 'fajr_qp_' . md5(strtolower($typed));
+    $cached = get_transient($key);
+    if (is_array($cached)) {
+        return $cached;
+    }
+    if (!fajr_portal_secret_ok()) {
+        return array('status' => 'error');
+    }
+    $token = fajr_portal_token(FAJR_PORTAL_SECRET, 'quickpay@fajr.com', 0, FAJR_PORTAL_TOKEN_TTL, null, '', array(), false, true);
+    $response = wp_remote_post(fajr_portal_service_url('/portal/quick/lookup'), array('timeout' => 15,
+        'body' => wp_json_encode(array('code' => $typed)),
+        'headers' => array('X-Portal-Token' => $token, 'Accept' => 'application/json', 'Content-Type' => 'application/json')));
+    $data = is_wp_error($response) ? null : json_decode(wp_remote_retrieve_body($response), true);
+    if (!is_array($data) || !in_array(isset($data['status']) ? $data['status'] : '', array('ok', 'not_found', 'several'), true)) {
+        fajr_portal_log('Quick pay lookup failed');
+        return array('status' => 'error');
+    }
+    set_transient($key, $data, 10 * MINUTE_IN_SECONDS);
+    return $data;
+}
+
+/** الزرار في المتصفح: الكود -> الاسم مخفي والفرع. محدود بـ 20 سؤال لكل IP كل 10 دقايق */
+function fajr_qp_ajax_lookup() {
+    $ip = isset($_SERVER['REMOTE_ADDR']) ? (string) $_SERVER['REMOTE_ADDR'] : '';
+    $limit_key = 'fajr_qp_ip_' . md5($ip);
+    $count = (int) get_transient($limit_key);
+    if ($count >= 20) {
+        wp_send_json(array('ok' => false, 'message' => 'Too many tries. Please wait a few minutes.'));
+    }
+    set_transient($limit_key, $count + 1, 10 * MINUTE_IN_SECONDS);
+    $data = fajr_qp_lookup_code(isset($_GET['code']) ? sanitize_text_field(wp_unslash($_GET['code'])) : '');
+    if ($data['status'] === 'ok') {
+        $branches = fajr_ff_branches();
+        wp_send_json(array('ok' => true, 'code' => $data['code'], 'name' => $data['name'], 'branch' => $data['branch'],
+            'branch_label' => isset($branches[$data['branch']]) ? $branches[$data['branch']] : ''));
+    }
+    wp_send_json(array('ok' => false, 'message' => $data['status'] === 'several' ? 'Several students have this number: please write the full student code.'
+        : ($data['status'] === 'not_found' ? 'We could not find this student code. Please check it.' : 'We could not check the code right now. Please try again.')));
+}
+add_action('wp_ajax_fajr_qp_lookup', 'fajr_qp_ajax_lookup');
+add_action('wp_ajax_nopriv_fajr_qp_lookup', 'fajr_qp_ajax_lookup');
+
+/** التوزيع من فورم الدفع السريع: array(allocations) أو array(field => رسالة خطأ). null = الفورم القديم (خانة student بس) */
+function fajr_qp_allocations($formData) {
+    $has = false;
+    for ($slot = 1; $slot <= FAJR_QP_SLOTS; $slot++) {
+        $has = $has || array_key_exists(FAJR_QP_CODE_PREFIX . $slot, (array) $formData);
+    }
+    if (!$has) {
+        return null;
+    }
+    $allocations = array();
+    $errors = array();
+    for ($slot = 1; $slot <= FAJR_QP_SLOTS; $slot++) {
+        $typed = isset($formData[FAJR_QP_CODE_PREFIX . $slot]) && is_scalar($formData[FAJR_QP_CODE_PREFIX . $slot])
+            ? trim((string) $formData[FAJR_QP_CODE_PREFIX . $slot]) : '';
+        $raw = isset($formData[FAJR_FF_AMOUNT_PREFIX . $slot]) && is_scalar($formData[FAJR_FF_AMOUNT_PREFIX . $slot])
+            ? str_replace(array(',', ' '), '', (string) $formData[FAJR_FF_AMOUNT_PREFIX . $slot]) : '';
+        if ($typed === '' && ($raw === '' || (float) $raw == 0)) {
+            continue;
+        }
+        if ($typed === '') {
+            $errors[FAJR_QP_CODE_PREFIX . $slot] = 'Please write the student code for this amount.';
+            continue;
+        }
+        $found = fajr_qp_lookup_code($typed);
+        if ($found['status'] !== 'ok') {
+            $errors[FAJR_QP_CODE_PREFIX . $slot] = $found['status'] === 'several' ? 'Several students have this number: please write the full student code.'
+                : ($found['status'] === 'not_found' ? 'We could not find this student code. Please check it.' : 'We could not check the code right now. Please try again in a minute.');
+            continue;
+        }
+        if (!is_numeric($raw) || (float) $raw <= 0) {
+            $errors[FAJR_FF_AMOUNT_PREFIX . $slot] = 'Please enter the amount for ' . $found['code'] . '.';
+            continue;
+        }
+        foreach ($allocations as $done) {
+            if ($done['student_code'] === $found['code']) {
+                $errors[FAJR_QP_CODE_PREFIX . $slot] = 'This student is already above. Put the whole amount on one line.';
+                continue 2;
+            }
+        }
+        $branch = fajr_ff_branch_of($formData, $slot);
+        if ($branch === '') {
+            $branch = array_key_exists((string) $found['branch'], fajr_ff_branches()) ? (string) $found['branch'] : '';
+        }
+        if ($branch === '') {
+            $errors[FAJR_FF_BRANCH_PREFIX . $slot] = 'Please choose the branch for ' . $found['code'] . '.';
+            continue;
+        }
+        $allocations[] = array('student_code' => $found['code'], 'amount' => round((float) $raw, 2), 'branch' => $branch);
+    }
+    if (!$errors && !$allocations) {
+        $errors[FAJR_QP_CODE_PREFIX . '1'] = 'Please write the student code and the amount.';
+    }
+    return $errors ? array('errors' => $errors) : array('allocations' => $allocations);
+}
+
+$fajr_qp_validate = function ($errors, $formData = array(), $form = null, $fields = array()) {
+    if (!fajr_qp_mode($form)) {
+        return $errors;
+    }
+    $result = fajr_qp_allocations($formData);
+    if (is_array($result) && isset($result['errors'])) {
+        $errors = is_array($errors) ? $errors : array();
+        foreach ($result['errors'] as $field => $message) {
+            $errors[$field] = array('fajr_qp' => $message);
+        }
+    }
+    return $errors;
+};
+add_filter('fluentform/validation_errors', $fajr_qp_validate, 12, 4);
+add_filter('fluentform_validation_errors', $fajr_qp_validate, 12, 4);
+
+// عند الحفظ: الأكواد الكاملة اللي اتأكدت (سنيبت المدفوعات بيبعتها للخدمة) + علامة الدفع السريع (إيصال لكل طالب)
+$fajr_qp_store = function ($formData, $formId = null, $inputConfigs = null) {
+    if (!fajr_qp_mode($formId)) {
+        return $formData;
+    }
+    $result = fajr_qp_allocations($formData);
+    if (is_array($result) && isset($result['allocations'])) {
+        $formData['fajr_allocations'] = wp_json_encode($result['allocations']);
+        $formData['fajr_channel'] = 'quick';
+        $formData[FAJR_STUDENT_CODE_FIELD] = $result['allocations'][0]['student_code'];
+        $formData[FAJR_FF_DETAILS_FIELD] = fajr_ff_details_text($result['allocations']);
+    }
+    return $formData;
+};
+add_filter('fluentform/insert_response_data', $fajr_qp_store, 20, 3);
+add_filter('fluentform_insert_response_data', $fajr_qp_store, 20, 3);
+
+// السكربت الصغير بيتحط بس في الصفحة اللي فيها فورم الدفع السريع
+add_filter('do_shortcode_tag', function ($output, $tag, $attr = array()) {
+    if ($tag === 'fluentform' && is_array($attr) && isset($attr['id']) && fajr_qp_form((int) $attr['id'])) {
+        $GLOBALS['fajr_qp_on_page'] = true;
+    }
+    return $output;
+}, 10, 3);
+add_action('wp_footer', function () {
+    if (empty($GLOBALS['fajr_qp_on_page'])) {
+        return;
+    }
+    $url = esc_url(admin_url('admin-ajax.php'));
+    echo '<style>.fajr-qp-note{display:block;margin-top:6px;font-size:14px;font-weight:600}.fajr-qp-note.is-ok{color:#252A51}'
+        . '.fajr-qp-note.is-bad{color:#BA343A}</style><script>(function(){var P=' . wp_json_encode(FAJR_QP_CODE_PREFIX) . ';'
+        . 'function note(i){var n=i.parentNode.querySelector(".fajr-qp-note");if(!n){n=document.createElement("span");n.className="fajr-qp-note";i.parentNode.appendChild(n);}return n;}'
+        . 'function check(i){var v=i.value.trim(),n=note(i);if(v.length<3){n.textContent="";return;}n.className="fajr-qp-note";n.textContent="Checking…";'
+        . 'fetch("' . $url . '?action=fajr_qp_lookup&code="+encodeURIComponent(v),{credentials:"same-origin"}).then(function(r){return r.json();}).then(function(d){'
+        . 'if(!d.ok){n.className="fajr-qp-note is-bad";n.textContent="✖ "+d.message;return;}'
+        . 'n.className="fajr-qp-note is-ok";n.textContent="✔ "+d.code+" · "+d.name+(d.branch_label?" · "+d.branch_label:"");'
+        . 'var slot=i.name.slice(P.length),f=i.form,b=f&&f.querySelector("[name=\'branch_"+slot+"\']");'
+        . 'if(b&&d.branch&&!b.dataset.fajrTouched){b.value=d.branch;b.dispatchEvent(new Event("change",{bubbles:true}));}'
+        . '}).catch(function(){n.className="fajr-qp-note is-bad";n.textContent="✖ We could not check the code right now.";});}'
+        . 'document.addEventListener("change",function(e){var t=e.target;if(!t||!t.name)return;'
+        . 'if(t.name.indexOf(P)===0)check(t);else if(t.name.indexOf("branch_")===0&&e.isTrusted)t.dataset.fajrTouched="1";},true);})();</script>';
+}, 20);
+
 $fajr_ff_store_allocations = function ($formData, $formId = null, $inputConfigs = null) {
-    if (!fajr_ff_login_required($formId) || !is_user_logged_in()) {
+    if (!fajr_ff_login_required($formId) || !is_user_logged_in() || fajr_qp_mode($formId)) {
         return $formData;
     }
     $allocations = fajr_ff_allocations($formData);

@@ -231,3 +231,33 @@ class PortalAdminTests(WebhookTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class QuickPayLookupTests(PortalAdminTests):
+    """الدفع السريع: الكود -> الاسم مخفي والفرع، بتوكن عليه علامة "q" بس"""
+
+    def lookup(self, code, quick=True):
+        token = P.create_portal_token(SECRET, "quickpay@fajr.com", 0, quick=quick)
+        return self.client.post("/portal/quick/lookup", json={"code": code}, headers={"X-Portal-Token": token})
+
+    def test_lookup_masks_the_name(self):
+        self.child["name"] = "Laila Ahmed Hassan"
+        self.child["branch"] = "ONL"
+        body = self.lookup("037526").get_json()
+        self.assertEqual(body, {"status": "ok", "code": CHILD["code"], "name": "L*** A*** H***", "branch": "ONL"})
+        self.assertNotIn("laila@example.com", str(body))
+
+    def test_lookup_needs_the_quick_flag_and_reports_unknown_codes(self):
+        self.assertEqual(self.lookup("037526", quick=False).status_code, 403)
+        with mock.patch.object(A, "_resolve_link_code", lambda m, uid, code: []):
+            self.assertEqual(self.lookup("999999").get_json()["status"], "not_found")
+        rows = [{"id": 1, A.odoo_service.STUDENT_CODE_FIELD: "A-1"}, {"id": 2, A.odoo_service.STUDENT_CODE_FIELD: "B-1"}]
+        with mock.patch.object(A, "_resolve_link_code", lambda m, uid, code: rows):
+            self.assertEqual(self.lookup("000001").get_json()["status"], "several")
+
+    def test_a_quick_token_cannot_reach_the_admin_endpoints(self):
+        token = P.create_portal_token(SECRET, "quickpay@fajr.com", 0, quick=True)
+        response = self.client.post("/portal/admin/email", json={"code": CHILD["code"], "email": "x@example.com"},
+                                    headers={"X-Portal-Token": token})
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(self.writes, [])

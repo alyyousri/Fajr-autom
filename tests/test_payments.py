@@ -488,5 +488,30 @@ class PaymentsEndpointTests(WebhookTestCase):
         self.assertNotIn(ORDER["student_code"], "\n".join(logs.output))
 
 
+    def credit(self, channel):
+        return {"source": "fluentforms", "kind": "credit", "order_id": "77", "currency": "USD", "total": 307.5,
+                "paid_at": "2026-12-14", "fee": 7.5, "channel": channel,
+                "allocations": [{"student_code": "FM-2026-NCR-000123", "amount": 150, "branch": "NCR"},
+                                {"student_code": "FM-2026-DOK-000456", "amount": 150, "branch": "DOK"}]}
+
+    def test_quick_payments_email_a_receipt_to_each_student(self):
+        sent = []
+        people = {"FM-2026-NCR-000123": "amira@example.com", "FM-2026-DOK-000456": "omar@example.com"}
+        with mock.patch.object(A, "find_students_for_portal", lambda email, code=None: [
+                {"name": "Student", "code": code, "email": people[code]}]), \
+                mock.patch.object(A, "send_email", lambda to, name, subject, body, team_copy=True: sent.append((to, body)) or True):
+            self.assertEqual(self.post(body=self.credit("quick")).get_json()["status"], "recorded")
+            self.assertEqual([to for to, _ in sent], ["amira@example.com", "omar@example.com"])
+            self.assertIn("150.00 USD", sent[0][1])
+            self.assertIn("Dokki", sent[1][1])
+            sent.clear()
+            self.post(body=self.credit(""))  # الدفع بتسجيل الدخول: من غير إيصال
+            self.record.return_value = dict(self.record.return_value, already_recorded=True)
+            self.post(body=self.credit("quick"))  # نفس الدفعة تاني: مفيش إيصال تاني
+        self.assertEqual(sent, [])
+        self.assertEqual(PS.parse_payment(self.credit("Quick"))["channel"], "quick")
+        self.assertEqual(PS.parse_payment(self.credit("other"))["channel"], "")
+
+
 if __name__ == "__main__":
     unittest.main()

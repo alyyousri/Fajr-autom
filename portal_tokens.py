@@ -35,7 +35,8 @@ def _sign(secret, body):
 MAX_LINKED = 20
 
 
-def create_portal_token(secret, email, wp_user_id, ttl_seconds=120, now=None, nonce="test", code=None, linked=None, admin=False):
+def create_portal_token(secret, email, wp_user_id, ttl_seconds=120, now=None, nonce="test", code=None, linked=None, admin=False,
+                        quick=False):
     """للاختبارات وللتشخيص فقط: التوكن الحقيقي بيتعمل في ووردبريس"""
     payload = {
         "e": str(email).strip().lower(),
@@ -49,6 +50,8 @@ def create_portal_token(secret, email, wp_user_id, ttl_seconds=120, now=None, no
         payload["l"] = [str(item).strip() for item in linked]
     if admin:
         payload["a"] = 1
+    if quick:
+        payload["q"] = 1
     body = _b64(json.dumps(payload, separators=(",", ":")).encode("utf-8"))
     return f"{body}.{_sign(secret, body)}"
 
@@ -73,6 +76,8 @@ def verify_portal_token(secret, token, now=None):
             return None
         if "a" in payload and payload["a"] is not True and payload["a"] != 1:
             return None  # "a" = توكن مدير (صفحة الإضافة في لوحة التحكم): 1 بس
+        if "q" in payload and payload["q"] is not True and payload["q"] != 1:
+            return None  # "q" = الدفع السريع من غير تسجيل دخول: بيقدر يسأل عن كود بس
         current = time.time() if now is None else now
         if payload["x"] < current or payload["x"] > current + MAX_TTL_SECONDS:
             return None
