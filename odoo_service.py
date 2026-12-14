@@ -642,6 +642,33 @@ def get_student_invoices(student_id, partner_id):
     } for row in rows]
 
 
+def get_student_credit(partner_id):
+    """
+    فلوس على حساب الطالب لسه ماتسددتش بيها فاتورة: سطور الذمم (receivable) المرحّلة اللي لسه مافيش تسوية ليها
+    والرصيد فيها دائن (دفعة أو مرتجع). بالعملة: الأجنبية لو السطر بيها، وإلا عملة الشركة. المسودات مابتتحسبش.
+    """
+    if not partner_id:
+        return []
+    uid, models = _get_connection()
+    rows = models.execute_kw(
+        ODOO_DB, uid, ODOO_PASSWORD,
+        "account.move.line", "search_read",
+        [[["partner_id", "=", partner_id], ["account_id.internal_type", "=", "receivable"], ["reconciled", "=", False],
+          ["parent_state", "=", "posted"], ["amount_residual", "<", 0]] + _portal_companies()],
+        {"fields": ["amount_residual", "amount_residual_currency", "currency_id", "company_currency_id"], "limit": 200},
+    )
+    totals = {}
+    for row in rows:
+        if row.get("currency_id") and row.get("amount_residual_currency"):
+            currency, amount = _m2o_name(row["currency_id"]), -float(row["amount_residual_currency"])
+        else:
+            currency, amount = _m2o_name(row.get("company_currency_id")), -float(row.get("amount_residual") or 0)
+        if currency and amount > 0:
+            totals[currency] = totals.get(currency, 0.0) + amount
+    return [{"currency": currency, "amount": _money(amount)} for currency, amount in sorted(totals.items())
+            if round(amount, 2) > 0]
+
+
 def get_student_upcoming_fees(student_id):
     """أقساط/مصروفات متسجلة على الطالب لسه ماتعملهاش فاتورة (op.student.fees.details state=draft)"""
     uid, models = _get_connection()

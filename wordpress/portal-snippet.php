@@ -154,6 +154,8 @@ function fajr_portal_text($key) {
         'latest'       => 'Latest result',
         'nothing_due'  => 'Nothing due',
         'all_paid'     => 'All invoices are paid',
+        'credit'       => 'Credit on your account',
+        'credit_note'  => 'Paid, not yet applied to an invoice',
         'no_upcoming'  => 'No upcoming fees.',
         'not_started'  => 'Not started',
         'help'         => 'Questions about your data? Contact us at info@fajr.com',
@@ -762,9 +764,7 @@ function fajr_portal_dashboard($data) {
         $out .= '<span class="fjp-chip">' . esc_html(fajr_portal_text('code')) . ': <b>'
             . esc_html(fajr_portal_val($student, 'code')) . '</b></span>';
     }
-    if (fajr_portal_val($student, 'category') !== '') {
-        $out .= '<span class="fjp-chip">' . esc_html(fajr_portal_val($student, 'category')) . '</span>';
-    }
+    // التصنيف (category) مابيظهرش للطالب (قرار صاحب المشروع 2026-12-14)
     $out .= '</div>';
     $out .= '<div class="fjp-actions">';
     $pay_url = fajr_portal_payment_url();
@@ -810,6 +810,17 @@ function fajr_portal_dashboard($data) {
         } else {
             $tiles[] = array('is-ok', fajr_portal_text('total_due'), fajr_portal_text('nothing_due'), fajr_portal_text('all_paid'));
         }
+    }
+    // فلوس على الحساب لسه ماتسددتش بيها فاتورة (دفعة أو مرتجع)
+    $credit = (isset($data['credit']) && is_array($data['credit'])) ? $data['credit'] : array();
+    $credit_parts = array();
+    foreach ($credit as $row) {
+        if (isset($row['amount']) && is_numeric($row['amount']) && $row['amount'] > 0) {
+            $credit_parts[] = fajr_portal_money($row['amount'], fajr_portal_val($row, 'currency'));
+        }
+    }
+    if ($credit_parts) {
+        $tiles[] = array('is-ok', fajr_portal_text('credit'), implode(' + ', $credit_parts), fajr_portal_text('credit_note'));
     }
     if ($tiles) {
         $out .= '<div class="fjp-tiles">';
