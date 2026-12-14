@@ -268,6 +268,29 @@ Since plugin 1.4.0 payments from form **9** are recorded too (`FAJR_FF_PAYMENT_F
 from its *Student ID* field (`student`); the serial alone (e.g. `037699`) is enough. The form has no branch field,
 so the branch in the student's code is used (warning `branch_from_code` for the accountant).
 
+### Quick pay (plugin 1.7.0): form 9 without login, up to 4 students
+Logging in stays the easy road for account holders (form 4). Form 9 is the **quick pay** for everyone else
+(`FAJR_QP_FORM_IDS`, default `9`):
+
+| Field name | Type | Notes |
+|---|---|---|
+| `qp_code_1` … `qp_code_4` | Text | student code or its number. Slots 2–4 shown with a conditional "Add another student" |
+| `amount_1` … `amount_4` | Custom payment amount | one per slot, same names as form 4 |
+| `branch_1` … `branch_4` | Dropdown | options filled by the plugin; pre-selected from the code, changeable |
+| `payment_details` | Hidden | filled on submit (push it to Stripe as on form 4) |
+| online fee | Custom payment (calculated) | e.g. `({payment.amount_1} + {payment.amount_2} + …) * 0.025` |
+
+- Leaving a code field, the visitor sees `✔ <full code> · A*** H*** · <branch>` (masked name), or why the code is not
+  accepted. The browser asks WordPress (`admin-ajax.php?action=fajr_qp_lookup`, 20 checks per IP every 10 minutes),
+  WordPress asks the service (`/portal/quick/lookup`, token flag `q`, which reaches nothing else). Answers are cached
+  10 minutes.
+- On submit every code is checked again on the server: unknown code, a number shared by several students, a missing
+  amount or branch, or the same student twice → the form shows the error and nothing is paid.
+- The entry stores `fajr_allocations` and `fajr_channel = quick`; the payment is recorded in Odoo exactly like form 4,
+  and **each student's Odoo email gets a receipt** (student code, amount, branch), so a payment on a wrong code is
+  noticed at once. The entries stay drafts for the accountant as before.
+- An old form 9 with only the `student` field keeps working as described above.
+
 ## Payment page requires login
 
 Since plugin 1.2.1 the form's direct Fluent Forms links (*Share → Landing Page*, `?ff_landing=4`, and

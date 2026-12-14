@@ -293,6 +293,8 @@ function fajr_ff_payload($submission) {
         'gateway_ref' => fajr_ff_charge_id((int) $submission->id),
         'fee'         => $online,
         'allocations' => $allocations,
+        // الدفع السريع (فورم 9 من غير تسجيل دخول): الخدمة بتبعت إيصال لإيميل كل طالب في Odoo
+        'channel'     => (isset($data['fajr_channel']) && $data['fajr_channel'] === 'quick') ? 'quick' : '',
     );
 }
 

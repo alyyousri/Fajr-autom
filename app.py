@@ -1368,6 +1368,72 @@ def portal_admin_email():
     return _portal_json(body)
 
 
+# ===== الدفع السريع من غير تسجيل دخول (قرار صاحب المشروع 2026-12-14) =====
+def _mask_name(name):
+    """Amira Hassan -> A*** H***: كفاية الدافع يتأكد إن الكود صح، من غير ما الاسم يبان لأي حد يجرب أكواد"""
+    words = [word for word in str(name or "").split() if word][:3]
+    return " ".join(word[0] + "***" for word in words) or "***"
+
+
+@app.route("/portal/quick/lookup", methods=["POST"])
+def portal_quick_lookup():
+    """
+    ووردبريس بيسأل (من السيرفر، بتوكن عليه علامة الدفع السريع "q") عن كود طالب كتبه الدافع.
+    بيرجع الكود الكامل + الاسم مخفي + الفرع اللي في الكود. المسلسل بس مقبول لو طالب واحد بس بالرقم ده.
+    """
+    claims, error = _portal_claims()
+    if error:
+        return error
+    if claims.get("q") not in (1, True) and claims.get("a") not in (1, True):
+        return _portal_json({"status": "forbidden"}, 403)
+    typed = re.sub(r"\s+", " ", _s((request.get_json(silent=True) or {}).get("code")))[:80]
+    if len(typed) < 3:
+        return _portal_json({"status": "not_found"})
+    try:
+        uid, models = odoo_service._get_connection()
+        rows = _resolve_link_code(models, uid, typed)
+        if len(rows) > 1:
+            return _portal_json({"status": "several"})  # نفس الرقم لأكتر من طالب: الكود كامل
+        students = find_students_for_portal("", code=rows[0][odoo_service.STUDENT_CODE_FIELD]) if rows else []
+    except Exception as exc:
+        logger.error("Quick pay: Odoo lookup failed (%s)", type(exc).__name__)
+        return _portal_json({"status": "error", "message": "unavailable"}, 503)
+    if len(students) != 1:
+        return _portal_json({"status": "not_found"})
+    student = students[0]
+    return _portal_json({"status": "ok", "code": student["code"], "name": _mask_name(student["name"]),
+                         "branch": student.get("branch") or ""})
+
+
+def _receipt_body(name, code, amount, currency, branch):
+    branch_name = dict(ONSITE_BRANCH_NAMES, ONL="Online").get(branch, "")
+    return f"""{_WRAP_OPEN}
+        <h2>Payment received</h2>
+        <p>Dear {html.escape(name)}, we received a payment of <b>{amount:,.2f} {html.escape(currency)}</b> for your fees at
+        Fajr Center for Arabic Language{(" (" + html.escape(branch_name) + ")") if branch_name else ""}.</p>
+        {_student_code_html(code)}
+        <p>See your invoices in the <a href="https://fajr.com/student-portal/">Student Portal</a>.</p>
+        <p>You did not make or expect this payment? Contact us at info@fajr.com</p>
+    </div>
+    """
+
+
+def _send_quick_receipts(payment):
+    """إيصال لإيميل كل طالب اتدفع له في Odoo: لو حد دفع على كود غلط، صاحب الكود بيعرف على طول"""
+    for allocation in payment["allocations"]:
+        try:
+            students = find_students_for_portal("", code=allocation["student_code"])
+        except Exception as exc:
+            logger.warning("Quick pay: receipt skipped, Odoo lookup failed (%s)", type(exc).__name__)
+            continue
+        if len(students) == 1 and EMAIL_RE.match(students[0].get("email") or ""):
+            student = students[0]
+            if not send_email(student["email"], student["name"], "Fajr Center: payment received",
+                              _receipt_body(student["name"], student["code"], allocation["amount"], payment["currency"],
+                                            allocation.get("branch") or "")):
+                logger.warning("Quick pay: receipt email failed for %s", _mask_email(student["email"]))
+
+
 @app.route("/payments/webhook", methods=["POST"])
 def payments_webhook():
     """
@@ -1395,6 +1461,8 @@ def payments_webhook():
         logger.error("Payments: Odoo failed for %s (%s)", payment["origin"], type(exc).__name__)
         return jsonify({"status": "error", "message": "odoo_unavailable"}), 502
     status = "already_recorded" if result["already_recorded"] else "recorded"
+    if status == "recorded" and payment.get("channel") == "quick":
+        _send_quick_receipts(payment)
     logger.info("Payments: %s %s (invoice %s, payment %s)%s", payment["origin"], status, result["invoice_id"],
                 result["payment_id"], f" warnings: {result['warnings']}" if result["warnings"] else "")
     return jsonify({"status": status, **result}), 200

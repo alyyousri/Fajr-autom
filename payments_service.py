@@ -200,6 +200,8 @@ def _parse_credit(data, source, order_id):
         "allocations": allocations,
         "fee": fee,
         "allocations_total": round(sum(a["amount"] for a in allocations) + fee, 2),
+        # quick = الدفع السريع من غير تسجيل دخول (فورم 9): كل طالب بيوصله إيصال على إيميله في Odoo
+        "channel": "quick" if _text(data.get("channel"), 20).lower() == "quick" else "",
     }
 
 
