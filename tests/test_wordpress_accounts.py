@@ -231,7 +231,8 @@ class WordPressAccountTests(unittest.TestCase):
             " array('course' => 'Level 18', 'start_date' => '2026-12-06', 'end_date' => '2026-12-30', 'timing' => '2.00- 4.30',"
             "  'classroom' => 'Female 801', 'teacher' => 'T1', 'batch' => 'BT/1'),"
             " array('course' => 'Level 17', 'start_date' => '2026-11-07', 'end_date' => '2026-12-01', 'timing' => '2.00- 4.30',"
-            "  'classroom' => 'Female 802', 'teacher' => 'T2', 'batch' => 'BT/2'));\n"
+            "  'classroom' => 'Female 802', 'teacher' => 'T2', 'batch' => 'BT/2'),"
+            " array('course' => 'Online Level 5', 'start_date' => null, 'end_date' => null, 'timing' => '', 'classroom' => '', 'batch' => ''));\n"
             "$html = fajr_portal_dashboard(array('status' => 'ok', 'enrollments' => $e));\n"
             "$GLOBALS['meta']['classes'] = substr($html, strpos($html, 'id=\"fjp-classes\"'), strpos($html, 'id=\"fjp-studies\"') - strpos($html, 'id=\"fjp-classes\"'));\n"
         )
@@ -240,6 +241,7 @@ class WordPressAccountTests(unittest.TestCase):
         self.assertIn("Female 801", classes)
         self.assertIn("Starts 2026-12-06", classes)
         self.assertNotIn("Level 17", classes)  # خلصت امبارح
+        self.assertNotIn("Online Level 5", classes)  # تسجيل أونلاين من غير مجموعة ولا تواريخ: في سجل الدراسة بس
 
     def test_portal_button_links_to_the_portal_page(self):
         snippet = os.path.join(ROOT, "wordpress", "portal-snippet.php")

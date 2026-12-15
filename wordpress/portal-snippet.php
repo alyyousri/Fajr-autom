@@ -854,8 +854,14 @@ function fajr_portal_dashboard($data) {
         $today = function_exists('current_time') ? current_time('Y-m-d') : gmdate('Y-m-d');
         $active = array();
         foreach ($enrollments as $e) {
+            // فصل حقيقي بس (مجموعة op.batch) لسه ماخلصش. تسجيلات الأونلاين من غير مجموعة ولا تواريخ (مستويات
+            // متسجلة للطالب) بتظهر في "Study history" بس، مش كحصص جارية (حصلت 2026-12-15: 17 مستوى ظهروا Ongoing)
             $end = fajr_portal_val($e, 'end_date');
-            if ($end === '' || $end >= $today) {
+            $start = fajr_portal_val($e, 'start_date');
+            if (fajr_portal_val($e, 'batch') === '') {
+                continue;
+            }
+            if ($end !== '' ? $end >= $today : ($start !== '' && $start >= $today)) {
                 $active[] = $e;
             }
         }
