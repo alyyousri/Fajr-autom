@@ -261,3 +261,54 @@ class QuickPayLookupTests(PortalAdminTests):
                                     headers={"X-Portal-Token": token})
         self.assertEqual(response.status_code, 403)
         self.assertEqual(self.writes, [])
+
+
+class MoodleLoginTests(WebhookTestCase):
+    """الدخول المباشر لـ Moodle من البوابة (auth_userkey): رابط لمرة واحدة لطالب الحساب يقدر يشوفه"""
+
+    def setUp(self):
+        super().setUp()
+        self.calls = []
+        self.answer = {"loginurl": A.MOODLE_URL + "/auth/userkey/login.php?key=abc123"}
+        own = {"odoo_id": 1, "code": "FM-1", "name": "Sara", "email": "sara@example.com"}
+        child = dict(CHILD)
+        patches = [
+            mock.patch.object(A, "PORTAL_SECRET", SECRET),
+            mock.patch.object(A, "find_students_for_portal", lambda email, code=None: [dict(own)] if email == "sara@example.com" else []),
+            mock.patch.object(A, "find_students_by_codes", lambda codes: [dict(child)] if CHILD["code"] in codes else []),
+            mock.patch.object(A, "moodle_call", self.fake_moodle),
+        ]
+        for patcher in patches:
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def fake_moodle(self, function, params, token=None):
+        self.calls.append((function, params))
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return self.answer
+
+    def login(self, body, linked=None):
+        token = P.create_portal_token(SECRET, "sara@example.com", 3, linked=linked)
+        return self.client.post("/portal/moodle/login", json=body, headers={"X-Portal-Token": token})
+
+    def test_own_student_gets_a_one_time_link_to_the_course(self):
+        body = self.login({"code": "FM-1", "course_id": 12}).get_json()
+        self.assertEqual(body["status"], "ok")
+        self.assertTrue(body["url"].startswith(A.MOODLE_URL + "/auth/userkey/login.php?key=abc123&wantsurl="))
+        self.assertIn("course%2Fview.php%3Fid%3D12", body["url"])
+        self.assertEqual(self.calls, [("auth_userkey_request_login_url", {"user[email]": "sara@example.com"})])
+
+    def test_a_linked_child_logs_in_as_the_child_and_others_fall_back_to_the_own_student(self):
+        self.login({"code": CHILD["code"]}, linked=[CHILD["code"]])
+        self.assertEqual(self.calls[-1][1], {"user[email]": CHILD["email"]})
+        self.login({"code": CHILD["code"]})  # مش مربوط بالحساب: مايتاخدش، والطالب بتاع الحساب هو اللي بيدخل
+        self.assertEqual(self.calls[-1][1], {"user[email]": "sara@example.com"})
+
+    def test_problems_answer_unavailable(self):
+        self.answer = A.MoodleError("auth_userkey_request_login_url: invalidrecord")
+        self.assertEqual(self.login({}).get_json()["status"], "unavailable")
+        self.answer = {"loginurl": "https://evil.example.com/login"}
+        self.assertEqual(self.login({}).get_json()["status"], "unavailable")
+        response = self.client.post("/portal/moodle/login", json={}, headers={"X-Portal-Token": "bad"})
+        self.assertEqual(response.status_code, 403)

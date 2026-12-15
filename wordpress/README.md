@@ -165,6 +165,16 @@ one-colour silhouette (navy on light): short hair for boys, shoulder-length hair
 - **Online classroom** (plugin 1.9.0): online students (Moodle courses, or an `ONL` student code) get an "Online
   classroom" button to `FAJR_MOODLE_URL` (default `https://learn.fajr.com`, opens `/my/` in a new tab), and each course
   under *My online courses* links to its Moodle page, with a reminder that the Moodle password is separate.
+- **Straight into Moodle, no password** (plugin 1.9.0 + service): those links go through `/?fajr_moodle=1` on the
+  website, which asks the service (`POST /portal/moodle/login`) for a **one-time Moodle login link** from the Moodle
+  plugin [auth_userkey](https://github.com/catalyst/moodle-auth_userkey) (valid 60 s, used once), then redirects there,
+  landing on the course or on *My courses*. Only for a student the account can see in the portal (its email's
+  students and codes linked with a confirmation); the Moodle account is found by the student's email in Odoo. If
+  anything fails (plugin not installed, no Moodle account), the link simply opens Moodle's normal login.
+  Moodle setup: install and enable *User key* authentication, mapping field **Email address**, IP restriction **off**;
+  add the function `auth_userkey_request_login_url` to the web service our `MOODLE_TOKEN` uses (or set
+  `MOODLE_USERKEY_TOKEN` on Render for a separate token), and give the web-service user
+  `auth/userkey:generatekey`.
 - **Credit on your account** (plugin 1.8.0): money on the student's account not yet applied to an invoice (posted,
   unreconciled receivable lines with a credit balance, per currency) shows as a tile. Drafts do not count, so a new
   online payment shows once the accountant posts it. The category is no longer shown next to the student code.
