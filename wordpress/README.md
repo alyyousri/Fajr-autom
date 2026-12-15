@@ -162,6 +162,9 @@ one-colour silhouette (navy on light): short hair for boys, shoulder-length hair
 - **My classes** (replaces the *Classes* page / wpDataTables Excel): the student's current and upcoming groups from
   Odoo (`op.batch`: level, time slot, classroom, teacher, dates), with *Ongoing* / *Starts …*. Finished groups move
   to *Study history*.
+- **Online classroom** (plugin 1.9.0): online students (Moodle courses, or an `ONL` student code) get an "Online
+  classroom" button to `FAJR_MOODLE_URL` (default `https://learn.fajr.com`, opens `/my/` in a new tab), and each course
+  under *My online courses* links to its Moodle page, with a reminder that the Moodle password is separate.
 - **Credit on your account** (plugin 1.8.0): money on the student's account not yet applied to an invoice (posted,
   unreconciled receivable lines with a credit balance, per currency) shows as a tile. Drafts do not count, so a new
   online payment shows once the accountant posts it. The category is no longer shown next to the student code.

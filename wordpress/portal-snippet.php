@@ -23,6 +23,10 @@ if (!defined('FAJR_PORTAL_SECRET')) {
 if (!defined('FAJR_PORTAL_TOKEN_TTL')) {
     define('FAJR_PORTAL_TOKEN_TTL', 120);
 }
+// موقع Moodle لطلاب الأونلاين (زر "Online classroom" وروابط الكورسات)
+if (!defined('FAJR_MOODLE_URL')) {
+    define('FAJR_MOODLE_URL', 'https://learn.fajr.com');
+}
 // رابط "طلب الخدمات" في البوابة. لو فاضي الزر بيظهر "Coming soon" ومش بيفتح حاجة
 if (!defined('FAJR_SERVICES_URL')) {
     define('FAJR_SERVICES_URL', '');
@@ -162,6 +166,9 @@ function fajr_portal_text($key) {
         'pay_fees'     => 'Pay fees',
         'pay_now'      => 'Pay now',
         'services'     => 'Service requests',
+        'moodle'       => 'Online classroom',
+        'moodle_open'  => 'Open in Moodle',
+        'moodle_note'  => 'Log in with your Moodle (learn.fajr.com) password: it is separate from this website.',
         'soon'         => 'Coming soon',
         'classes'      => 'My classes',
         'no_classes'   => 'You have no current classes.',
@@ -774,6 +781,12 @@ function fajr_portal_dashboard($data) {
             . '<path d="M2.5 10h19M6.5 15h4"/></svg> '
             . esc_html(fajr_portal_text('pay_fees')) . '</a>';
     }
+    if (fajr_portal_is_online($student, $courses)) {
+        $out .= '<a class="fjp-pay is-alt" href="' . esc_url(rtrim(FAJR_MOODLE_URL, '/') . '/my/') . '" target="_blank" rel="noopener" title="'
+            . esc_attr(fajr_portal_text('moodle_note')) . '"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" '
+            . 'stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/>'
+            . '<path d="M2 20h20M9 9l2 2 4-4"/></svg> ' . esc_html(fajr_portal_text('moodle')) . '</a>';
+    }
     $out .= fajr_portal_services_button() . '</div></header>';
 
     // ===== المبالغ المستحقة (لكل عملة) =====
@@ -895,10 +908,17 @@ function fajr_portal_dashboard($data) {
             } else {
                 $right = '<span class="fjp-empty">' . esc_html(fajr_portal_text('not_started')) . '</span>';
             }
-            $out .= '<li><div class="fjp-row"><span>' . esc_html(fajr_portal_val($course, 'name')) . '</span>' . $right . '</div>'
+            $name = esc_html(fajr_portal_val($course, 'name'));
+            if (isset($course['id']) && is_numeric($course['id']) && (int) $course['id'] > 0) {
+                $name = '<a href="' . esc_url(rtrim(FAJR_MOODLE_URL, '/') . '/course/view.php?id=' . (int) $course['id']) . '" target="_blank" '
+                    . 'rel="noopener" title="' . esc_attr(fajr_portal_text('moodle_open')) . '">' . $name . '</a>';
+            }
+            $out .= '<li><div class="fjp-row"><span>' . $name . '</span>' . $right . '</div>'
                 . '<div class="fjp-bar"><i style="width:' . (int) $progress . '%"></i></div></li>';
         }
-        $out .= '</ul></div></section>';
+        $out .= '</ul></div><p class="fjp-empty" style="margin:10px 0 0;font-size:13px">' . esc_html(fajr_portal_text('moodle_note'))
+            . ' <a href="' . esc_url(rtrim(FAJR_MOODLE_URL, '/') . '/login/forgot_password.php') . '" target="_blank" rel="noopener">'
+            . 'Forgot it?</a></p></section>';
     }
 
     // ===== الدراسة (كل التاريخ) =====
@@ -974,6 +994,14 @@ function fajr_portal_dashboard($data) {
 }
 
 /** صورة رمزية حسب الجنس: صورتك من FAJR_PORTAL_AVATAR_* لو موجودة، وإلا صورة ظلية كحلي (غير محدد = رسمة الولد) */
+/** طالب أونلاين: عنده كورسات على Moodle، أو كوده في فرع الأونلاين (ONL) */
+function fajr_portal_is_online($student, $courses) {
+    if (is_array($courses) && count($courses) > 0) {
+        return true;
+    }
+    return is_array($student) && isset($student['branch']) && strtoupper((string) $student['branch']) === 'ONL';
+}
+
 /** زر "طلب الخدمات" (نفس أيقونة فيديو البوابة). بدون رابط: زر غير فعّال عليه "Coming soon" */
 function fajr_portal_services_button() {
     $icon = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" '
