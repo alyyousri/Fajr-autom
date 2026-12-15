@@ -331,6 +331,19 @@ class WordPressAccountTests(unittest.TestCase):
         self.assertIn("student code", meta["bad"]["qp_code_1"]["fajr_qp"])
         self.assertNotIn("fajr-hidden", meta["email"]["settings"]["container_class"])  # الزائر لازم يكتب إيميله
 
+    def test_moodle_link_only_for_online_students(self):
+        snippet = os.path.join(ROOT, "wordpress", "portal-snippet.php")
+        out = self.run_php(
+            f"require {snippet!r};\n"
+            "$GLOBALS['meta']['courses'] = fajr_portal_is_online(array('branch' => 'NCR'), array(array('id' => 3)));\n"
+            "$GLOBALS['meta']['onl'] = fajr_portal_is_online(array('branch' => 'onl'), array());\n"
+            "$GLOBALS['meta']['onsite'] = fajr_portal_is_online(array('branch' => 'NCR'), array());\n"
+            "$GLOBALS['meta']['url'] = FAJR_MOODLE_URL;\n"
+        )
+        meta = out["meta"]
+        self.assertEqual((meta["courses"], meta["onl"], meta["onsite"]), (True, True, False))
+        self.assertEqual(meta["url"], "https://learn.fajr.com")
+
     def test_other_forms_do_not_require_login(self):
         meta = self.payment_form(logged_in=False, form_id=5)
         self.assertEqual(meta["errors"], [])

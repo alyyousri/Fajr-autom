@@ -15,6 +15,7 @@ import re
 import secrets
 import threading
 import time
+from urllib.parse import quote
 
 import requests
 import sib_api_v3_sdk
@@ -54,6 +55,8 @@ def _int_env(name, default):
 
 MOODLE_URL = (os.getenv("MOODLE_URL") or "").strip().rstrip("/")
 MOODLE_TOKEN = os.getenv("MOODLE_TOKEN")
+# الدخول المباشر لـ Moodle (إضافة auth_userkey): توكن خدمتها لو منفصل، وإلا توكن الخدمة العادية (لو الدالة اتضافت لها)
+MOODLE_USERKEY_TOKEN = (os.getenv("MOODLE_USERKEY_TOKEN") or "").strip()
 BREVO_API_KEY = os.getenv("BREVO_API_KEY")
 
 # مهلة لكل طلب خارجي (Moodle / Brevo) عشان الـ worker مايعلقش
@@ -182,13 +185,13 @@ class MoodleError(Exception):
     pass
 
 
-def moodle_call(wsfunction, params):
+def moodle_call(wsfunction, params, token=None):
     """
     ينفذ دالة Moodle Web Service عبر POST (التوكن والإيميل مايظهروش في الرابط).
     بيرمي MoodleError برسالة آمنة (بدون التوكن) في أي فشل.
     """
     payload = {
-        "wstoken": MOODLE_TOKEN,
+        "wstoken": token or MOODLE_TOKEN,
         "wsfunction": wsfunction,
         "moodlewsrestformat": "json",
     }
@@ -1367,6 +1370,45 @@ def portal_admin_email():
     if warnings:
         body["warnings"] = warnings
     return _portal_json(body)
+
+
+# ===== الدخول المباشر لـ Moodle من البوابة (قرار صاحب المشروع 2026-12-15) =====
+@app.route("/portal/moodle/login", methods=["POST"])
+def portal_moodle_login():
+    """
+    رابط دخول لـ Moodle لمرة واحدة (إضافة auth_userkey، بينتهي في دقيقة)، لطالب الحساب يقدر يشوفه في البوابة
+    (طلاب إيميله + الأكواد المربوطة بكود تأكيد). course_id = يفتح على الكورس. أي مشكلة = status غير ok،
+    ووردبريس بيفتح Moodle العادي (صفحة الدخول) بدلها.
+    """
+    claims, error = _portal_claims()
+    if error:
+        return error
+    data = request.get_json(silent=True) or {}
+    wanted = _s(data.get("code"))[:80] or claims.get("c") or ""
+    course_id = data.get("course_id")
+    try:
+        students = find_students_for_portal(claims["e"])
+        if claims.get("l"):
+            known = {item["odoo_id"] for item in students}
+            students += [item for item in find_students_by_codes(claims["l"]) if item["odoo_id"] not in known]
+    except Exception as exc:
+        logger.error("Moodle login: Odoo lookup failed (%s)", type(exc).__name__)
+        return _portal_json({"status": "unavailable"}, 503)
+    record = next((item for item in students if wanted and item["code"] == wanted), students[0] if students else None)
+    # إيميل الطالب في Odoo (حسابه في Moodle بنفس الإيميل)، وإلا إيميل الحساب (طالب أونلاين قديم مش في Odoo)
+    email = (record.get("email") if record else "") or claims["e"]
+    try:
+        result = moodle_call("auth_userkey_request_login_url", {"user[email]": email}, token=MOODLE_USERKEY_TOKEN or None)
+    except MoodleError as exc:
+        logger.warning("Moodle login: no one-time link (%s)", exc)
+        return _portal_json({"status": "unavailable"})
+    url = result.get("loginurl") if isinstance(result, dict) else None
+    if not isinstance(url, str) or not url.startswith(MOODLE_URL + "/"):
+        logger.warning("Moodle login: unexpected answer from auth_userkey")
+        return _portal_json({"status": "unavailable"})
+    target = f"{MOODLE_URL}/course/view.php?id={int(course_id)}" if str(course_id or "").isdigit() else f"{MOODLE_URL}/my/"
+    logger.info("Moodle login: one-time link for wp user %s", claims["u"])
+    return _portal_json({"status": "ok", "url": url + ("&" if "?" in url else "?") + "wantsurl=" + quote(target, safe="")})
 
 
 # ===== الدفع السريع من غير تسجيل دخول (قرار صاحب المشروع 2026-12-14) =====
