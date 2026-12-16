@@ -2340,9 +2340,115 @@ $fajr_qp_store = function ($formData, $formId = null, $inputConfigs = null) {
 add_filter('fluentform/insert_response_data', $fajr_qp_store, 20, 3);
 add_filter('fluentform_insert_response_data', $fajr_qp_store, 20, 3);
 
+// ===== فورم 8 (التسجيل في مستوى/كورس جديد): مسجل دخول = كوده، زائر = "طالب قبل كده؟" نعم: الكود + الاسم مخفي، لا: اسم وإيميل وفرع =====
+if (!defined('FAJR_ENTRY_FORM_IDS')) {
+    define('FAJR_ENTRY_FORM_IDS', '8');
+}
+if (!defined('FAJR_ENTRY_QUESTION_FIELD')) {
+    define('FAJR_ENTRY_QUESTION_FIELD', 'qp_registered'); // Radio: yes / no
+}
+if (!defined('FAJR_ENTRY_NAME_FIELD')) {
+    define('FAJR_ENTRY_NAME_FIELD', 'names');
+}
+if (!defined('FAJR_ENTRY_EMAIL_FIELD')) {
+    define('FAJR_ENTRY_EMAIL_FIELD', 'email_1');
+}
+
+function fajr_entry_form($form) {
+    $id = is_object($form) && isset($form->id) ? (int) $form->id : (int) $form;
+    return $id > 0 && in_array($id, array_map('intval', array_filter(array_map('trim', explode(',', FAJR_ENTRY_FORM_IDS)))), true);
+}
+
+// المسجل دخوله وحسابه مربوط بكود: السؤال بيستخبى وإجابته "yes"، فشروط الظهور في الفورم بتعرض كوده وتخبي الاسم والإيميل
+$fajr_entry_render_question = function ($data, $form = null) {
+    if (is_array($data) && isset($data['attributes']['name']) && $data['attributes']['name'] === FAJR_ENTRY_QUESTION_FIELD
+        && fajr_entry_form($form) && fajr_ff_current_code() !== '') {
+        $data['attributes']['value'] = 'yes';
+        $data = fajr_ff_hide_field($data);
+    }
+    return $data;
+};
+add_filter('fluentform/rendering_field_data_input_radio', $fajr_entry_render_question, 15, 2);
+add_filter('fluentform_rendering_field_data_input_radio', $fajr_entry_render_question, 15, 2);
+
+function fajr_entry_value($formData, $field, $sub = '') {
+    $value = isset($formData[$field]) ? $formData[$field] : '';
+    if ($sub !== '' && is_array($value)) {
+        $value = isset($value[$sub]) ? $value[$sub] : '';
+    } elseif (is_array($value)) {
+        $value = implode(' ', array_filter(array_map('strval', $value)));
+    }
+    return is_scalar($value) ? trim((string) $value) : '';
+}
+
+/** التحقق: array(field => رسالة) + الكود الكامل لو اتأكد */
+function fajr_entry_check($formData) {
+    if (fajr_ff_current_code() !== '') {
+        return array(array(), fajr_ff_current_code()); // كوده المحفوظ ($fajr_ff_enforce بيثبته)
+    }
+    $answer = strtolower(fajr_entry_value($formData, FAJR_ENTRY_QUESTION_FIELD));
+    $typed = fajr_entry_value($formData, FAJR_STUDENT_CODE_FIELD);
+    if ($answer === 'yes' || ($answer === '' && $typed !== '')) {
+        if ($typed === '') {
+            return array(array(FAJR_STUDENT_CODE_FIELD => 'Please write your student number.'), '');
+        }
+        $found = fajr_qp_lookup_code($typed);
+        if ($found['status'] !== 'ok') {
+            return array(array(FAJR_STUDENT_CODE_FIELD => $found['status'] === 'several' ? 'Several students have this number: please write the full student code.'
+                : ($found['status'] === 'not_found' ? 'We could not find this student code. Please check it, or choose "No".' : 'We could not check the code right now. Please try again in a minute.')), '');
+        }
+        return array(array(), $found['code']);
+    }
+    if ($answer === 'no') {
+        $errors = array();
+        if (fajr_entry_value($formData, FAJR_ENTRY_NAME_FIELD, 'first_name') === '' && fajr_entry_value($formData, FAJR_ENTRY_NAME_FIELD) === '') {
+            $errors[FAJR_ENTRY_NAME_FIELD] = 'Please write your full name.';
+        }
+        if (!is_email(fajr_entry_value($formData, FAJR_ENTRY_EMAIL_FIELD))) {
+            $errors[FAJR_ENTRY_EMAIL_FIELD] = 'Please write your email.';
+        }
+        return array($errors, '');
+    }
+    if (array_key_exists(FAJR_ENTRY_QUESTION_FIELD, (array) $formData)) {
+        return array(array(FAJR_ENTRY_QUESTION_FIELD => 'Please tell us whether you are already a Fajr student.'), '');
+    }
+    return array(array(), ''); // فورم من غير السؤال: زي ما هو
+}
+
+$fajr_entry_validate = function ($errors, $formData = array(), $form = null, $fields = array()) {
+    if (!fajr_entry_form($form)) {
+        return $errors;
+    }
+    list($found, $code) = fajr_entry_check($formData);
+    if ($found) {
+        $errors = is_array($errors) ? $errors : array();
+        foreach ($found as $field => $message) {
+            $errors[$field] = array('fajr_entry' => $message);
+        }
+    }
+    return $errors;
+};
+add_filter('fluentform/validation_errors', $fajr_entry_validate, 12, 4);
+add_filter('fluentform_validation_errors', $fajr_entry_validate, 12, 4);
+
+// عند الحفظ: الكود الكامل (لو كتب المسلسل بس) بيتسجل في الإدخال
+$fajr_entry_store = function ($formData, $formId = null, $inputConfigs = null) {
+    if (!fajr_entry_form($formId) || fajr_ff_current_code() !== '') {
+        return $formData;
+    }
+    list($found, $code) = fajr_entry_check($formData);
+    if (!$found && $code !== '') {
+        $formData[FAJR_STUDENT_CODE_FIELD] = $code;
+    }
+    return $formData;
+};
+add_filter('fluentform/insert_response_data', $fajr_entry_store, 20, 3);
+add_filter('fluentform_insert_response_data', $fajr_entry_store, 20, 3);
+
 // السكربت الصغير بيتحط بس في الصفحة اللي فيها فورم الدفع السريع
 add_filter('do_shortcode_tag', function ($output, $tag, $attr = array()) {
-    if ($tag === 'fluentform' && is_array($attr) && isset($attr['id']) && fajr_qp_form((int) $attr['id'])) {
+    if ($tag === 'fluentform' && is_array($attr) && isset($attr['id'])
+        && (fajr_qp_form((int) $attr['id']) || fajr_entry_form((int) $attr['id']))) {
         $GLOBALS['fajr_qp_on_page'] = true;
     }
     return $output;
@@ -2363,7 +2469,7 @@ add_action('wp_footer', function () {
         . 'if(b&&d.branch&&!b.dataset.fajrTouched){b.value=d.branch;b.dispatchEvent(new Event("change",{bubbles:true}));}'
         . '}).catch(function(){n.className="fajr-qp-note is-bad";n.textContent="✖ We could not check the code right now.";});}'
         . 'document.addEventListener("change",function(e){var t=e.target;if(!t||!t.name)return;'
-        . 'if(t.name.indexOf(P)===0)check(t);else if(t.name.indexOf("branch_")===0&&e.isTrusted)t.dataset.fajrTouched="1";},true);})();</script>';
+        . 'if(t.name.indexOf(P)===0||(t.name===' . wp_json_encode(FAJR_STUDENT_CODE_FIELD) . '&&!t.readOnly))check(t);else if(t.name.indexOf("branch_")===0&&e.isTrusted)t.dataset.fajrTouched="1";},true);})();</script>';
 }, 20);
 
 $fajr_ff_store_allocations = function ($formData, $formId = null, $inputConfigs = null) {
