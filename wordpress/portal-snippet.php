@@ -2453,6 +2453,15 @@ add_filter('do_shortcode_tag', function ($output, $tag, $attr = array()) {
     }
     return $output;
 }, 10, 3);
+// نفس العلامة لما الفورم بيتعرض من غير شورت كود (ودجت Elementor بتاع Fluent Forms، زي صفحة فورم 8)
+$fajr_qp_mark_form = function ($form) {
+    $id = is_object($form) && isset($form->id) ? (int) $form->id : 0;
+    if ($id && (fajr_qp_form($id) || fajr_entry_form($id))) {
+        $GLOBALS['fajr_qp_on_page'] = true;
+    }
+};
+add_action('fluentform/before_form_render', $fajr_qp_mark_form, 10, 1);
+add_action('fluentform_before_form_render', $fajr_qp_mark_form, 10, 1);
 add_action('wp_footer', function () {
     if (empty($GLOBALS['fajr_qp_on_page'])) {
         return;
