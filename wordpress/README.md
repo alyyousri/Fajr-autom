@@ -318,6 +318,15 @@ logged-in students).
   noticed at once. The entries stay drafts for the accountant as before.
 - An old form 9 with only the `student` field keeps working as described above.
 
+## Form 8: new level / course entry (plugin 1.10.0)
+`FAJR_ENTRY_FORM_IDS` (default `8`). Add a **Radio** `qp_registered` ("Are you already a Fajr student with a student
+number?", values `yes` / `no`) and set conditional logic: `student_code` when `qp_registered = yes`; full name
+(`names`), email (`email_1`) and branch when `qp_registered = no`.
+- **Logged in with a linked code:** the question is hidden and answered `yes`; the code shows read-only as before.
+- **Visitor, "yes":** types the code or its number; leaving the field shows `✔ code · masked name` (same check as quick
+  pay). On submit the code is checked again and the full code is stored. No name or email asked.
+- **Visitor, "no":** full name and email are required (checked on the server too), plus the branch.
+
 ## Payment page requires login
 
 Since plugin 1.2.1 the form's direct Fluent Forms links (*Share → Landing Page*, `?ff_landing=4`, and

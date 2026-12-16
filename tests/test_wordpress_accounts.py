@@ -346,6 +346,31 @@ class WordPressAccountTests(unittest.TestCase):
         self.assertEqual((meta["courses"], meta["onl"], meta["onsite"]), (True, True, False))
         self.assertEqual(meta["url"], "https://learn.fajr.com")
 
+    def test_entry_form_8_has_two_modes_for_visitors(self):
+        snippet = os.path.join(ROOT, "wordpress", "portal-snippet.php")
+        found = {"status": "ok", "code": "FM-2026-NCR-000123", "name": "A*** H***", "branch": "NCR"}
+        out = self.run_php(
+            "function wp_login_url($r) { return 'x'; } function wp_unslash($v) { return $v; } function esc_url_raw($u) { return $u; }\n"
+            "$GLOBALS['logged_in'] = false;\n"
+            f"$GLOBALS['tr']['fajr_qp_' . md5('000123')] = json_decode({json.dumps(json.dumps(found))}, true);\n"
+            f"require {snippet!r};\n"
+            "$form = (object) array('id' => 8);\n"
+            "$yes = array('qp_registered' => 'yes', 'student_code' => '000123', 'email_1' => '');\n"
+            "$GLOBALS['meta']['yes'] = $fajr_entry_validate(array(), $yes, $form, array());\n"
+            "$GLOBALS['meta']['stored'] = $fajr_entry_store($yes, 8);\n"
+            "$GLOBALS['meta']['bad_code'] = $fajr_entry_validate(array(), array('qp_registered' => 'yes', 'student_code' => ''), $form, array());\n"
+            "$GLOBALS['meta']['no'] = $fajr_entry_validate(array(), array('qp_registered' => 'no', 'names' => array('first_name' => ''), 'email_1' => ''), $form, array());\n"
+            "$GLOBALS['meta']['no_ok'] = $fajr_entry_validate(array(), array('qp_registered' => 'no', 'names' => array('first_name' => 'Omar'), 'email_1' => 'o@x.com'), $form, array());\n"
+            "$GLOBALS['meta']['other_form'] = $fajr_entry_validate(array(), array('qp_registered' => 'no'), (object) array('id' => 5), array());\n"
+        )
+        meta = out["meta"]
+        self.assertEqual(meta["yes"], [])
+        self.assertEqual(meta["stored"]["student_code"], "FM-2026-NCR-000123")  # المسلسل اتحول للكود الكامل
+        self.assertIn("student number", meta["bad_code"]["student_code"]["fajr_entry"])
+        self.assertEqual(set(meta["no"]), {"names", "email_1"})
+        self.assertEqual(meta["no_ok"], [])
+        self.assertEqual(meta["other_form"], [])
+
     def test_other_forms_do_not_require_login(self):
         meta = self.payment_form(logged_in=False, form_id=5)
         self.assertEqual(meta["errors"], [])
