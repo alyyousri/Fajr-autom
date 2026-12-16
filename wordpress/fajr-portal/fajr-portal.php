@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       Fajr Student Portal
  * Description:       ربط موقع فجر بـ Odoo و Moodle: فورم التسجيل، بوابة الطالب، ومدفوعات Stripe (WooCommerce و Fluent Forms).
- * Version:           1.10.0
+ * Version:           1.11.0
  * Requires at least: 5.8
  * Requires PHP:      7.4
  * Author:            Fajr Center
@@ -20,11 +20,13 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('FAJR_PORTAL_VERSION', '1.10.0');
+define('FAJR_PORTAL_VERSION', '1.11.0');
 define('FAJR_PORTAL_FILE', __FILE__);
 define('FAJR_PORTAL_BASENAME', plugin_basename(__FILE__));
 
 require_once __DIR__ . '/includes/updater.php';
+// التقويم الأكاديمي: أسماء دواله مختلفة عن سنيبت التقويم القديم، فبيتحمل دايمًا (ولو السنيبت شغال بيسيب له الشورت كود)
+require_once __DIR__ . '/includes/calendar.php';
 
 /**
  * السنيبتات القديمة لسه شغالة؟ (دالة مميزة من كل سنيبت). لو أي واحد شغال، الإضافة ماتحملش حاجة

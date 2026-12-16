@@ -31,6 +31,25 @@ into the plugin (`wpcode-snippet.php` → `includes/registration.php`, `portal-s
   drafts and pre-releases, and sends nothing to GitHub. "View details" shows the release notes.
 - Build locally: `python tools/build_plugin.py` → `dist/fajr-portal.zip`.
 
+## Academic calendar (plugin 1.11.0)
+
+The "Academic calendar" snippet is now part of the plugin (`wordpress/fajr-portal/includes/calendar.php`, committed
+as is: it is not built from a snippet). Same shortcodes and look:
+
+- `[fajr_calendar]`: the calendar page (month and list views, filters by type).
+- `[fajr_upcoming count="4" types="cycle,intensive,event,activity" calendar="/calendar/"]`: upcoming dates block.
+- `[fajr_course_dates program="code"]` on the course posts gets its dates from the intensive courses (filter `fajr_course_dates`).
+
+Dates are edited in **Fajr Portal → Calendar** (users with `edit_users`): events & trips, level cycles (activity day,
+"none", Thursday class days), holidays, intensive courses (one line per level: `start end`) and the details pages.
+Rows are added with "+ Add …" and removed with ✕; nothing changes until **Save calendar**. Rows with a missing title or
+an end before the start are not saved, and the message says which. Saved in the option `fajr_calendar`; until the first
+save the dates of the old snippet are used.
+
+Moving from the snippet: the module uses its own function names (`fajr_pcal_*`), so it loads next to the old snippet.
+While the snippet is active it keeps the shortcodes, and the Calendar tab shows "Copy the dates from the snippet".
+Press it, then turn the snippet off in WPCode: the plugin takes over on the next page load.
+
 ## Snippet: registration (`wpcode-snippet.php`, legacy install)
 
 `wpcode-snippet.php` sends each Fluent Forms admission-form submission to the Flask webhook in this repo.
