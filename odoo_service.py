@@ -627,19 +627,33 @@ def get_student_invoices(student_id, partner_id):
         "account.move", "search_read",
         [[["type", "in", ["out_invoice", "out_refund"]], ["state", "=", "posted"]] + _portal_companies() + owner],
         {"fields": ["name", "type", "invoice_date", "invoice_date_due", "amount_total", "amount_residual",
-                    "invoice_payment_state", "currency_id"],
+                    "amount_residual_signed", "invoice_payment_state", "currency_id"],
          "order": "invoice_date desc, id desc", "limit": PORTAL_LIMIT},
     )
-    return [{
+    return [_invoice_row(row) for row in rows]
+
+
+def _invoice_row(row):
+    """
+    فاتورة للبوابة. فاتورة بالدولار اتسددت بالكامل بالجنيه (عملة الشركة) بس فاضل فيها فرق سعر صرف صغير بالدولار
+    (أو فرق تقريب 0.01) بتتعرض مدفوعة: الدفاتر بالجنيه متقفلة، والفرق مش فلوس على الطالب (قرار 2026-12-16).
+    """
+    due = _money(row.get("amount_residual"))
+    state = row.get("invoice_payment_state") or None
+    company_due = row.get("amount_residual_signed")
+    settled = isinstance(company_due, (int, float)) and not isinstance(company_due, bool) and abs(company_due) < 0.01
+    if state not in ("paid", "in_payment") and (settled or (due is not None and abs(due) < 0.02)):
+        due, state = 0.0, "paid"
+    return {
         "number": row.get("name") or "",
         "refund": row.get("type") == "out_refund",
         "date": row.get("invoice_date") or None,
         "due_date": row.get("invoice_date_due") or None,
         "total": _money(row.get("amount_total")),
-        "due": _money(row.get("amount_residual")),
-        "payment_state": row.get("invoice_payment_state") or None,
+        "due": due,
+        "payment_state": state,
         "currency": _m2o_name(row.get("currency_id")),
-    } for row in rows]
+    }
 
 
 def get_student_credit(partner_id):

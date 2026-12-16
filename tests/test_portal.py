@@ -343,6 +343,17 @@ class OdooPortalLookupTests(unittest.TestCase):
                                       "|", ["company_id", "=", False], ["company_id", "in", [1, 2, 3, 8, 9]],
                                       "|", ["student_id", "=", 7], ["partner_id", "=", 70]])
 
+    def test_exchange_rate_leftovers_show_as_paid(self):
+        base = {"id": 3, "type": "out_invoice", "invoice_date": "2023-05-10", "invoice_date_due": False,
+                "amount_total": 110, "invoice_payment_state": "not_paid", "currency_id": [2, "USD"]}
+        self.models.execute_kw.return_value = [
+            dict(base, name="FX", amount_residual=20.19, amount_residual_signed=0.0),     # متسددة بالجنيه، فرق سعر بالدولار
+            dict(base, name="ROUND", amount_residual=0.01, amount_residual_signed=0.5),   # فرق تقريب
+            dict(base, name="DUE", amount_residual=14.1, amount_residual_signed=714.9),   # متبقي فعلي
+        ]
+        rows = {row["number"]: (row["due"], row["payment_state"]) for row in O.get_student_invoices(7, 70)}
+        self.assertEqual(rows, {"FX": (0.0, "paid"), "ROUND": (0.0, "paid"), "DUE": (14.1, "not_paid")})
+
     def test_branch_of_the_student_from_odoo_or_the_code(self):
         cases = {"[BR03] NCR": "NCR", "[BRO4] ONL": "ONL", "Dokki branch": "DOK", "[BR01] DOK": "DOK", "Maddi": "MAD",
                  "[BR02] MAD": "MAD", "فجر الحي الثامن": "HAY8", "Something else": None}
