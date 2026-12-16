@@ -1393,16 +1393,26 @@ function fajr_portal_admin_page() {
     if (!current_user_can('edit_users')) {
         return;
     }
-    $tab = isset($_GET['tab']) && $_GET['tab'] === 'accounts' ? 'accounts' : 'requests';
+    $tabs = array('requests' => 'Link requests', 'accounts' => 'Accounts');
+    if (function_exists('fajr_pcal_admin_tab')) {
+        $tabs['calendar'] = 'Calendar';
+    }
+    $tab = isset($_GET['tab']) && is_string($_GET['tab']) && isset($tabs[$_GET['tab']]) ? $_GET['tab'] : 'requests';
     $base = admin_url('admin.php?page=fajr-portal');
     echo '<div class="wrap"><h1>Fajr Student Portal</h1>';
     if (!empty($_GET['done'])) {
         echo '<div class="notice notice-success is-dismissible"><p>' . esc_html(sanitize_text_field(wp_unslash($_GET['done']))) . '</p></div>';
     }
-    echo '<nav class="nav-tab-wrapper"><a class="nav-tab' . ($tab === 'requests' ? ' nav-tab-active' : '') . '" href="' . esc_url($base) . '">Link requests</a>'
-        . '<a class="nav-tab' . ($tab === 'accounts' ? ' nav-tab-active' : '') . '" href="' . esc_url($base . '&tab=accounts') . '">Accounts</a></nav>';
+    echo '<nav class="nav-tab-wrapper">';
+    foreach ($tabs as $key => $label) {
+        echo '<a class="nav-tab' . ($tab === $key ? ' nav-tab-active' : '') . '" href="'
+            . esc_url($key === 'requests' ? $base : $base . '&tab=' . $key) . '">' . esc_html($label) . '</a>';
+    }
+    echo '</nav>';
     if ($tab === 'requests') {
         fajr_portal_admin_requests();
+    } elseif ($tab === 'calendar') {
+        fajr_pcal_admin_tab();
     } else {
         fajr_portal_admin_accounts();
     }

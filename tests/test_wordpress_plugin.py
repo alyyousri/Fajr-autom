@@ -57,7 +57,7 @@ class BuildTests(unittest.TestCase):
             with zipfile.ZipFile(path) as archive:
                 names = set(archive.namelist())
                 self.assertEqual(names, {
-                    "fajr-portal/fajr-portal.php", "fajr-portal/includes/updater.php",
+                    "fajr-portal/fajr-portal.php", "fajr-portal/includes/updater.php", "fajr-portal/includes/calendar.php",
                     "fajr-portal/includes/registration.php", "fajr-portal/includes/portal.php",
                     "fajr-portal/includes/payments.php"})
                 for target, source in build_plugin.MODULES.items():
