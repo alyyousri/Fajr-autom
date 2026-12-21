@@ -200,6 +200,6 @@ The WordPress code (`wordpress/*-snippet.php`) ships as one self-updating plugin
 See `wordpress/README.md`.
 
 ## Deployment
-The app is a standard WSGI app: `gunicorn app:app --bind 0.0.0.0:$PORT --workers 2 --timeout 120`.
+The app is a standard WSGI app: `gunicorn app:app --bind 0.0.0.0:$PORT --workers 2 --worker-class gthread --threads 8 --timeout 120` (threads keep `/health` answering while portal requests wait on Odoo and Moodle).
 It needs a host that can run Python processes (a VPS, Render – see `render.yaml` – or similar);
 shared web-hosting plans that only serve PHP cannot run it.

@@ -7,7 +7,10 @@ services:
     buildCommand: pip install -r requirements.txt
     # --access-logfile: سطر لكل طلب في Render Logs (الطريقة والمسار والحالة والزمن).
     # الفورمات المخصص بدون query string عشان لو أحد استخدم ?token= مايظهرش السر في اللوج.
-    startCommand: "gunicorn app:app --bind 0.0.0.0:$PORT --workers 2 --timeout 120 --access-logfile - --access-logformat '%(m)s %(U)s %(s)s %(L)ss'"
+    # --worker-class gthread --threads 8: كل worker بيخدم لحد 8 طلبات في نفس الوقت.
+    # قبل كده كان فيه طلبين بس في نفس اللحظة، وطلب البوابة (/portal/me) بيكلم Odoo و Moodle كذا مرة ورا بعض،
+    # فلو طلبين بطيئين شغلوا الاتنين، Render مايلاقيش حد يرد على /health خلال 5 ثواني ويعتبر الخدمة واقعة.
+    startCommand: "gunicorn app:app --bind 0.0.0.0:$PORT --workers 2 --worker-class gthread --threads 8 --timeout 120 --access-logfile - --access-logformat '%(m)s %(U)s %(s)s %(L)ss'"
     healthCheckPath: /health
     envVars:
       - key: PYTHON_VERSION
