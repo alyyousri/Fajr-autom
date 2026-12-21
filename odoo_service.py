@@ -387,6 +387,11 @@ def create_odoo_student(form_data):
             "price_list": ODOO_PRICELIST_ID,
         }
 
+        if not student_vals["birth_date"]:
+            # من غير تاريخ ميلاد (فورم 8 مافيهاش، أو التاريخ مش مفهوم): مانبعتش الحقل خالص.
+            # False بيوقع قيد في Odoo بيقارن التاريخ بالنهارده (TypeError) والطالب مايتعملش
+            del student_vals["birth_date"]
+
         if onsite_branch:
             # أونسايت: فرعه اللي اختاره، ومن غير تصنيف/قائمة أسعار (الموظف بيحددهم عند المراجعة)
             student_vals["branch"] = ONSITE_BRANCH_IDS[onsite_branch]

@@ -352,6 +352,26 @@ logged-in students).
   noticed at once. The entries stay drafts for the accountant as before.
 - An old form 9 with only the `student` field keeps working as described above.
 
+## Form 8: new students register automatically (plugin 1.13.0)
+
+A visitor on form 8 who answers **"No, this is my first time"** is registered exactly like the admission form, from the
+branch they pick in `dropdown_1` (value `Online`, `NCR`, `HAY8`, `DOK` or `MAD`; branch names such as "Nasr City" or
+"المعادي" are understood too):
+
+- **Online:** student in Odoo, Moodle account in the placement course, WordPress account and the welcome email. The
+  email shows the course they picked ("Requested course … our team will contact you to arrange your placement test")
+  instead of a test time.
+- **On-site:** student in Odoo in that branch, welcome email with the code, WordPress account; no Moodle.
+
+The new-student fields use the admission form's Name Attributes so Odoo gets the same data: `names` (first/last; a full
+name in one box is split at the first space), `arabic_name`, `datetime_1` (birth date), `input_radio` (gender; any field
+whose value is Male/Female also works), `country-list_1` (nationality), `phone`, `email_1`, and for on-site `address_1`,
+`personal_photo`, `Passport_Copy`. A single name is sent to Moodle with `-` as the last name; a missing birth date is
+left empty in Odoo. Existing students are unchanged. Turn it off with `define('FAJR_ENTRY_REGISTER_ONLINE', false);`.
+
+For entries that came in before this, use **Fajr Portal → Odoo sync → Register a form entry** with the entry ID (safe to
+repeat: an existing student is not created twice). "Check old registrations" also covers new students on form 8.
+
 ## Form 8: new level / course entry (plugin 1.10.0)
 `FAJR_ENTRY_FORM_IDS` (default `8`). Add a **Radio** `qp_registered` ("Are you already a Fajr student with a student
 number?", values `yes` / `no`) and set conditional logic: `student_code` when `qp_registered = yes`; full name
