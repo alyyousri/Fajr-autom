@@ -209,6 +209,9 @@ one-colour silhouette (navy on light): short hair for boys, shoulder-length hair
   add the function `auth_userkey_request_login_url` to the web service our `MOODLE_TOKEN` uses (or set
   `MOODLE_USERKEY_TOKEN` on Render for a separate token), and give the web-service user
   `auth/userkey:generatekey`.
+  Before the link is made, the service turns off Moodle's "force password change" for that account (once per email):
+  a student who enters through the button usually does not know the temporary password, and the change page (which
+  asks for it) locked them out (2026-12-21). Needs `core_user_get_users` and `core_user_update_users` on the token.
 - **Exchange-rate leftovers** (service): a foreign-currency invoice whose residual in the **company currency** is 0
   (settled in EGP, only an exchange difference left in USD), or whose residual is under 0.02 (rounding), shows as
   **Paid** with nothing due. Odoo itself is not changed.

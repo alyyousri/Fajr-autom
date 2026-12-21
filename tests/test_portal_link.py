@@ -269,6 +269,9 @@ class MoodleLoginTests(WebhookTestCase):
     def setUp(self):
         super().setUp()
         self.calls = []
+        self.other = []
+        A._password_change_cleared.clear()
+        self.addCleanup(A._password_change_cleared.clear)
         self.answer = {"loginurl": A.MOODLE_URL + "/auth/userkey/login.php?key=abc123"}
         own = {"odoo_id": 1, "code": "FM-1", "name": "Sara", "email": "sara@example.com"}
         child = dict(CHILD)
@@ -283,6 +286,12 @@ class MoodleLoginTests(WebhookTestCase):
             self.addCleanup(patcher.stop)
 
     def fake_moodle(self, function, params, token=None):
+        if function == "core_user_get_users":
+            self.other.append((function, params))
+            return {"users": [{"id": 3180, "email": params["criteria[0][value]"]}]}
+        if function == "core_user_update_users":
+            self.other.append((function, params))
+            return {"warnings": []}
         self.calls.append((function, params))
         if isinstance(self.answer, Exception):
             raise self.answer
@@ -312,3 +321,19 @@ class MoodleLoginTests(WebhookTestCase):
         self.assertEqual(self.login({}).get_json()["status"], "unavailable")
         response = self.client.post("/portal/moodle/login", json={}, headers={"X-Portal-Token": "bad"})
         self.assertEqual(response.status_code, 403)
+
+    def test_forced_password_change_is_cleared_once_before_the_student_enters(self):
+        # الطالب الداخل بالزر مابيعرفش كلمة المرور المؤقتة: صفحة "غيّر كلمة المرور" كانت بتقفله
+        self.login({"code": "FM-1"})
+        self.assertEqual(self.other, [
+            ("core_user_get_users", {"criteria[0][key]": "email", "criteria[0][value]": "sara@example.com"}),
+            ("core_user_update_users", {"users[0][id]": 3180, "users[0][preferences][0][type]": "auth_forcepasswordchange",
+                                        "users[0][preferences][0][value]": "0"}),
+        ])
+        self.login({"code": "FM-1"})
+        self.assertEqual(len(self.other), 2)  # مرة واحدة بس لنفس الإيميل
+
+    def test_no_link_means_nothing_is_changed(self):
+        self.answer = A.MoodleError("auth_userkey_request_login_url: invalidparameter")
+        self.login({"code": "FM-1"})
+        self.assertEqual(self.other, [])
