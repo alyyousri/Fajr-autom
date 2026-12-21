@@ -196,25 +196,11 @@ function fajr_registration_attachments($formData) {
     return $files;
 }
 
-function fajr_send_to_webhook($entryId, $formData, $form) {
-
-    // نشتغل بس على فورم القبول. أي فورم تاني بيتسجل في اللوج بس (رقمه، بدون أي بيانات)
-    // عشان لو الرقم اتغير نلاحظ فورًا بدل ما السنيبت يسكت.
-    if (!in_array((int) $form->id, fajr_admission_form_ids(), true)) {
-        fajr_log('Ignored form id=' . (int) $form->id . ' (admission form ids: ' . implode(',', fajr_admission_form_ids()) . ')');
-        return;
-    }
-
-    if (FAJR_WEBHOOK_SECRET === '') {
-        fajr_log('FAJR_WEBHOOK_SECRET is empty - request NOT sent (the server would reject it with 403)');
-        return;
-    }
-    // الهيدرز لازم تكون ASCII: سر فيه عربي أو مسافات مش هيطابق على السيرفر (403) حتى لو متطابق بالحرف
-    if (!preg_match('/^[\x21-\x7E]+$/', FAJR_WEBHOOK_SECRET)) {
-        fajr_log('FAJR_WEBHOOK_SECRET must contain only English letters, digits and symbols (no Arabic, no spaces) - request NOT sent');
-        return;
-    }
-
+/**
+ * بيانات الفورم -> البيانات اللي بتتبعت للخدمة (نفسها في التسجيل وفي إعادة محاولة Odoo من الطابور).
+ * null = مفيش نوع دراسة (مابيتبعتش).
+ */
+function fajr_registration_payload($formData) {
     // ===== بناء الـ payload من الفورم =====
     $payload = array();
     foreach (fajr_field_map() as $target => $candidates) {
@@ -230,7 +216,7 @@ function fajr_send_to_webhook($entryId, $formData, $form) {
             fajr_log("study_mode found in field '{$detected_key}' (not in the mapping). Add '{$detected_key}' to fajr_field_map() to silence this notice.");
         } else {
             fajr_log('study_mode NOT FOUND - request NOT sent. Fields received: ' . implode(', ', array_keys($formData)));
-            return;
+            return null;
         }
     }
 
@@ -266,6 +252,33 @@ function fajr_send_to_webhook($entryId, $formData, $form) {
         fajr_log('No value found for: ' . implode(', ', $missing) . ' | Field names in the form data: ' . implode(', ', array_keys($formData)));
     }
 
+    return $payload;
+}
+
+function fajr_send_to_webhook($entryId, $formData, $form) {
+
+    // نشتغل بس على فورم القبول. أي فورم تاني بيتسجل في اللوج بس (رقمه، بدون أي بيانات)
+    // عشان لو الرقم اتغير نلاحظ فورًا بدل ما السنيبت يسكت.
+    if (!in_array((int) $form->id, fajr_admission_form_ids(), true)) {
+        fajr_log('Ignored form id=' . (int) $form->id . ' (admission form ids: ' . implode(',', fajr_admission_form_ids()) . ')');
+        return;
+    }
+
+    if (FAJR_WEBHOOK_SECRET === '') {
+        fajr_log('FAJR_WEBHOOK_SECRET is empty - request NOT sent (the server would reject it with 403)');
+        return;
+    }
+    // الهيدرز لازم تكون ASCII: سر فيه عربي أو مسافات مش هيطابق على السيرفر (403) حتى لو متطابق بالحرف
+    if (!preg_match('/^[\x21-\x7E]+$/', FAJR_WEBHOOK_SECRET)) {
+        fajr_log('FAJR_WEBHOOK_SECRET must contain only English letters, digits and symbols (no Arabic, no spaces) - request NOT sent');
+        return;
+    }
+
+    $payload = fajr_registration_payload($formData);
+    if ($payload === null) {
+        return;
+    }
+
     // لوج بدون بيانات شخصية: أسماء الحقول اللي اتبعتت + إيميل مخفي جزئيًا
     fajr_log('Sending: fields=' . implode(',', array_keys(array_filter($payload))) . ' email=' . fajr_mask_email($payload['email'])
         . ' files=' . count($payload['attachments']));
@@ -284,6 +297,8 @@ function fajr_send_to_webhook($entryId, $formData, $form) {
     // ===== نتيجة الطلب =====
     if (is_wp_error($response)) {
         fajr_log('ERROR: ' . $response->get_error_message());
+        // مهلة انتظار أو الخدمة واقعة: Odoo يتعاد من الطابور (Moodle والإيميل ممكن يكونوا اتعملوا أو لأ)
+        fajr_odoo_queue_add($entryId, (int) $form->id, 'no_response');
         return;
     }
 
@@ -294,9 +309,17 @@ function fajr_send_to_webhook($entryId, $formData, $form) {
         // status: success / exists / skipped (On-site) / partial (شوف warnings)
         fajr_log("OK ({$status_code}): {$body}");
         // fajr_create_wp_account (بعدها مباشرة) بياخد منه كود الطالب
-        $GLOBALS['fajr_registration_results'][(int) $entryId] = json_decode($body, true);
+        $result = json_decode($body, true);
+        $GLOBALS['fajr_registration_results'][(int) $entryId] = $result;
+        if (is_array($result) && (isset($result['status']) ? $result['status'] : '') !== 'skipped'
+            && (empty($result['odoo']) || empty($result['odoo']['success']))) {
+            fajr_odoo_queue_add($entryId, (int) $form->id, 'odoo_failed');
+        }
     } else {
         fajr_log("FAILED ({$status_code}): {$body}");
+        if ($status_code >= 500) {
+            fajr_odoo_queue_add($entryId, (int) $form->id, 'no_response');
+        }
     }
 }
 
@@ -350,4 +373,355 @@ function fajr_create_wp_account($entryId, $formData, $form) {
         update_user_meta($user_id, FAJR_STUDENT_CODE_META, $code);
         fajr_log('Student code saved on WordPress user ' . (int) $user_id);
     }
+}
+
+
+/* =====================================================================
+ * Odoo sync: طابور إعادة إنشاء الطالب في Odoo (2026-12-21)
+ * لو Odoo فشل وقت التسجيل (بطيء/واقع، أو رفض البيانات) الطالب بيتحط هنا، وكرون ووردبريس بيبعت بيانات الفورم
+ * لـ /webhook/odoo لحد ما Odoo يعمله، والخدمة بتبعت للطالب كوده بالإيميل. محفوظ في option فبيفضل بعد أي restart.
+ * ومنه كمان "استكمال التسجيلات القديمة": إدخالات فورم القبول من تاريخ معين بتتبعت كلها (الموجود في Odoo = existed).
+ * تاب الإدارة: Fajr Portal → Odoo sync.
+ * ===================================================================== */
+if (!defined('FAJR_ODOO_RETRY_URL')) {
+    define('FAJR_ODOO_RETRY_URL', rtrim(FAJR_WEBHOOK_URL, '/') . '/odoo');
+}
+define('FAJR_ODOO_QUEUE_OPTION', 'fajr_odoo_queue');
+define('FAJR_ODOO_QUEUE_MAX_TRIES', 8);
+
+function fajr_odoo_queue() {
+    $queue = get_option(FAJR_ODOO_QUEUE_OPTION, array());
+    return is_array($queue) ? $queue : array();
+}
+
+function fajr_odoo_queue_save($queue) {
+    // الخلصانين: آخر 200 بس (للمراجعة)
+    $done = array_keys(array_filter($queue, function ($item) { return $item['state'] === 'done'; }));
+    if (count($done) > 200) {
+        usort($done, function ($a, $b) use ($queue) { return $queue[$a]['updated'] - $queue[$b]['updated']; });
+        foreach (array_slice($done, 0, count($done) - 200) as $id) {
+            unset($queue[$id]);
+        }
+    }
+    update_option(FAJR_ODOO_QUEUE_OPTION, $queue, false);
+}
+
+/**
+ * $reason: odoo_failed / no_response (من التسجيل نفسه: الطالب ماخدش كوده، فبيتبعتله حتى لو Odoo طلع عامله)
+ * أو backfill (استكمال قديم: الإيميل بيتبعت بس لو الطالب اتعمل دلوقتي).
+ * أول محاولة بعد 90 دقيقة للتسجيل (الخدمة نفسها بتعيد 3 مرات كل 20 دقيقة)، وللاستكمال فورًا.
+ */
+function fajr_odoo_queue_add($entryId, $formId, $reason, $online_only = false) {
+    $entryId = (int) $entryId;
+    if ($entryId <= 0) {
+        return false;
+    }
+    $queue = fajr_odoo_queue();
+    if (isset($queue[$entryId]) && $queue[$entryId]['state'] !== 'done') {
+        return false;
+    }
+    if (isset($queue[$entryId]) && $reason === 'backfill') {
+        return false; // خلص قبل كده
+    }
+    $now = time();
+    $queue[$entryId] = array(
+        'form' => (int) $formId, 'reason' => $reason, 'state' => 'waiting', 'tries' => 0,
+        'added' => $now, 'updated' => $now, 'next' => $reason === 'backfill' ? $now : $now + 90 * MINUTE_IN_SECONDS,
+        'note' => '', 'code' => '', 'online_only' => (bool) $online_only,
+    );
+    fajr_odoo_queue_save($queue);
+    fajr_odoo_queue_schedule();
+    if ($reason !== 'backfill') {
+        fajr_log('Odoo sync: entry ' . $entryId . ' queued (' . $reason . ')');
+    }
+    return true;
+}
+
+/** بيانات إدخال Fluent Forms من قاعدة البيانات (form_id, created_at, formData) أو null */
+function fajr_odoo_entry($entryId) {
+    global $wpdb;
+    $row = $wpdb->get_row($wpdb->prepare(
+        "SELECT id, form_id, response, created_at FROM {$wpdb->prefix}fluentform_submissions WHERE id = %d", (int) $entryId
+    ));
+    if (!$row) {
+        return null;
+    }
+    $data = json_decode($row->response, true);
+    return is_array($data) ? array('form' => (int) $row->form_id, 'created' => $row->created_at, 'data' => $data) : null;
+}
+
+/** الانتظار قبل المحاولة رقم $tries+1: ساعتين، 4، 8، 12، 24، 24، ... */
+function fajr_odoo_backoff($tries) {
+    $hours = array(2, 4, 8, 12, 24);
+    return ($tries - 1 < count($hours) ? $hours[max(0, $tries - 1)] : 24) * HOUR_IN_SECONDS;
+}
+
+/** محاولة واحدة لإدخال واحد. بترجع العنصر بعد التحديث */
+function fajr_odoo_queue_try($entryId, $item) {
+    $now = time();
+    $item['updated'] = $now;
+    $entry = fajr_odoo_entry($entryId);
+    if (!$entry) {
+        $item['state'] = 'attention';
+        $item['note'] = 'The form entry no longer exists in Fluent Forms.';
+        return $item;
+    }
+    $payload = fajr_registration_payload($entry['data']);
+    if ($payload === null) {
+        $item['state'] = 'attention';
+        $item['note'] = 'Study mode is missing in the form entry.';
+        return $item;
+    }
+    if (!empty($item['online_only']) && preg_match('/site|حضور/iu', (string) $payload['study_mode'])) {
+        $item['state'] = 'done';
+        $item['note'] = 'On-site registration: not checked (on-site students before 2026-12-06 were entered by hand).';
+        return $item;
+    }
+    $item['tries']++;
+    $final = $item['tries'] >= FAJR_ODOO_QUEUE_MAX_TRIES;
+    $payload['notify'] = 1;
+    $payload['notify_existing'] = $item['reason'] === 'backfill' ? 0 : 1;
+    $payload['final'] = $final ? 1 : 0;
+    $response = wp_remote_post(FAJR_ODOO_RETRY_URL, array(
+        'timeout' => 40,
+        'headers' => array('Content-Type' => 'application/json', 'X-Webhook-Token' => FAJR_WEBHOOK_SECRET),
+        'body' => wp_json_encode($payload),
+        'data_format' => 'body',
+    ));
+    $code = is_wp_error($response) ? 0 : (int) wp_remote_retrieve_response_code($response);
+    $result = $code ? json_decode(wp_remote_retrieve_body($response), true) : null;
+    $status = is_array($result) && isset($result['status']) ? $result['status'] : '';
+
+    if ($status === 'created' || $status === 'existed') {
+        $odoo = isset($result['odoo']) && is_array($result['odoo']) ? $result['odoo'] : array();
+        $student_code = isset($odoo['student_code']) ? sanitize_text_field((string) $odoo['student_code']) : '';
+        $item['state'] = 'done';
+        $item['code'] = $student_code;
+        $item['note'] = ($status === 'created' ? 'Created in Odoo' : 'Already in Odoo')
+            . (!empty($result['notified']) ? '; student code emailed' : '');
+        // الكود على حساب ووردبريس (لو اتعمل دلوقتي، أو كان الطالب ده نفسه اللي فشل وقت التسجيل)
+        if ($student_code !== '' && ($status === 'created' || $item['reason'] !== 'backfill')) {
+            $user = get_user_by('email', sanitize_email($payload['email']));
+            if ($user && fajr_student_code_of($user->ID) === '') {
+                update_user_meta((int) $user->ID, FAJR_STUDENT_CODE_META, $student_code);
+            }
+        }
+        if ($status === 'created' || $item['reason'] !== 'backfill') {
+            fajr_log('Odoo sync: entry ' . (int) $entryId . ' ' . $status);
+        }
+        return $item;
+    }
+    if ($status === 'skipped') {
+        $item['state'] = 'done';
+        $item['note'] = 'On-site entry without a branch: handled by hand, as before.';
+        return $item;
+    }
+    if ($status === 'pending') {
+        $item['tries']--; // الخدمة لسه بتحاول بنفسها
+        $item['next'] = $now + 30 * MINUTE_IN_SECONDS;
+        return $item;
+    }
+    if ($status === 'possible_duplicate') {
+        $item['state'] = 'attention';
+        $item['code'] = isset($result['student_code']) ? sanitize_text_field((string) $result['student_code']) : '';
+        $item['note'] = 'Not created: a student with the same name (and birth date) is already in Odoo under another email'
+            . ($item['code'] !== '' ? ' (' . $item['code'] . ')' : '') . '. Check it is the same person.';
+        return $item;
+    }
+    if ($status === 'failed' && empty($result['retryable'])) {
+        $item['state'] = 'attention';
+        $item['note'] = 'Odoo refused the data: ' . (isset($result['error']) ? sanitize_text_field((string) $result['error']) : '')
+            . '. Fix the form entry (or create the student in Odoo by hand), then press Retry now.';
+        return $item;
+    }
+    $item['note'] = $status === 'failed' ? 'Odoo was slow or unavailable.' : ('No answer from the service (HTTP ' . $code . ').');
+    if ($final) {
+        $item['state'] = 'attention';
+        $item['note'] .= ' Stopped after ' . $item['tries'] . ' tries.';
+    } else {
+        $item['next'] = $now + fajr_odoo_backoff($item['tries']);
+    }
+    return $item;
+}
+
+/** الكرون: لحد $limit إدخال جاهز (الأقدم أولًا). بيرجع عدد اللي اتجربوا */
+function fajr_odoo_queue_run($limit = 8, $only = 0) {
+    if (FAJR_WEBHOOK_SECRET === '') {
+        return 0;
+    }
+    if (get_transient('fajr_odoo_queue_lock')) {
+        return 0; // كرون تاني شغال دلوقتي
+    }
+    set_transient('fajr_odoo_queue_lock', 1, 5 * MINUTE_IN_SECONDS);
+    $queue = fajr_odoo_queue();
+    $now = time();
+    $due = array();
+    foreach ($queue as $id => $item) {
+        if ($only ? (int) $id === (int) $only && $item['state'] !== 'done'
+                  : ($item['state'] === 'waiting' && $item['next'] <= $now)) {
+            $due[$id] = $item['next'];
+        }
+    }
+    asort($due);
+    $done = 0;
+    foreach (array_slice(array_keys($due), 0, $limit) as $id) {
+        $item = $queue[$id];
+        $item['state'] = 'waiting';
+        $updated = fajr_odoo_queue_try($id, $item);
+        $fresh = fajr_odoo_queue(); // ممكن يكون اتضاف حاجة وإحنا شغالين
+        $fresh[$id] = $updated;
+        fajr_odoo_queue_save($fresh);
+        $done++;
+    }
+    delete_transient('fajr_odoo_queue_lock');
+    return $done;
+}
+
+add_filter('cron_schedules', function ($schedules) {
+    $schedules['fajr_10min'] = array('interval' => 10 * MINUTE_IN_SECONDS, 'display' => 'Every 10 minutes (Fajr)');
+    return $schedules;
+});
+
+function fajr_odoo_queue_schedule() {
+    if (function_exists('wp_next_scheduled') && !wp_next_scheduled('fajr_odoo_queue_cron')) {
+        wp_schedule_event(time() + 60, 'fajr_10min', 'fajr_odoo_queue_cron');
+    }
+}
+add_action('fajr_odoo_queue_cron', 'fajr_odoo_queue_run');
+add_action('init', function () {
+    foreach (fajr_odoo_queue() as $item) {
+        if ($item['state'] === 'waiting') {
+            fajr_odoo_queue_schedule();
+            return;
+        }
+    }
+    if (function_exists('wp_next_scheduled') && wp_next_scheduled('fajr_odoo_queue_cron')) {
+        wp_clear_scheduled_hook('fajr_odoo_queue_cron'); // مفيش حاجة مستنية
+    }
+});
+
+/** استكمال: إدخالات فورم القبول من تاريخ $since (Y-m-d) للطابور. بيرجع عدد اللي اتضافوا */
+function fajr_odoo_backfill($since, $online_only = true) {
+    global $wpdb;
+    $ids = fajr_admission_form_ids();
+    if (!$ids || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $since)) {
+        return 0;
+    }
+    $in = implode(',', array_map('intval', $ids));
+    $rows = $wpdb->get_results($wpdb->prepare(
+        "SELECT id, form_id FROM {$wpdb->prefix}fluentform_submissions WHERE form_id IN ($in) AND created_at >= %s"
+        . " AND status <> 'trashed' ORDER BY id", $since . ' 00:00:00'
+    ));
+    $added = 0;
+    foreach ((array) $rows as $row) {
+        $added += fajr_odoo_queue_add((int) $row->id, (int) $row->form_id, 'backfill', $online_only) ? 1 : 0;
+    }
+    fajr_log('Odoo sync: backfill since ' . $since . ' queued ' . $added . ' entries');
+    return $added;
+}
+
+function fajr_odoo_admin_action() {
+    if (!current_user_can('edit_users') || !check_admin_referer('fajr_odoo_sync')) {
+        wp_die('Not allowed.');
+    }
+    $do = isset($_POST['do']) ? sanitize_key(wp_unslash($_POST['do'])) : '';
+    $id = isset($_POST['entry']) ? (int) $_POST['entry'] : 0;
+    $message = '';
+    if ($do === 'retry' && $id) {
+        $queue = fajr_odoo_queue();
+        if (isset($queue[$id])) {
+            fajr_odoo_queue_run(1, $id);
+            $queue = fajr_odoo_queue();
+            $message = 'Entry #' . $id . ': ' . ($queue[$id]['state'] === 'done' ? 'done' : 'not yet') . '. ' . $queue[$id]['note'];
+        }
+    } elseif ($do === 'remove' && $id) {
+        $queue = fajr_odoo_queue();
+        unset($queue[$id]);
+        fajr_odoo_queue_save($queue);
+        $message = 'Entry #' . $id . ' removed from the list.';
+    } elseif ($do === 'backfill') {
+        $since = isset($_POST['since']) ? sanitize_text_field(wp_unslash($_POST['since'])) : '';
+        $added = fajr_odoo_backfill($since, empty($_POST['onsite']));
+        $message = $added . ' registration(s) since ' . $since . ' added. They are checked in the background, 8 every 10 minutes'
+            . ' (or press "Process now").';
+    } elseif ($do === 'run') {
+        $count = fajr_odoo_queue_run(8);
+        $message = $count . ' registration(s) checked.';
+    }
+    wp_safe_redirect(admin_url('admin.php?page=fajr-portal&tab=odoo&done=' . rawurlencode($message)));
+    exit;
+}
+add_action('admin_post_fajr_odoo_sync', 'fajr_odoo_admin_action');
+
+/** تاب Fajr Portal → Odoo sync */
+function fajr_odoo_sync_admin_tab() {
+    $queue = fajr_odoo_queue();
+    $groups = array('attention' => array(), 'waiting' => array(), 'done' => array());
+    foreach ($queue as $id => $item) {
+        $groups[$item['state']][$id] = $item;
+    }
+    uasort($groups['done'], function ($a, $b) { return $b['updated'] - $a['updated']; });
+    $form = function ($do, $label, $id = 0, $class = 'button', $extra = '') {
+        $html = '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="display:inline">'
+            . '<input type="hidden" name="action" value="fajr_odoo_sync"><input type="hidden" name="do" value="' . esc_attr($do) . '">'
+            . ($id ? '<input type="hidden" name="entry" value="' . (int) $id . '">' : '') . $extra
+            . wp_nonce_field('fajr_odoo_sync', '_wpnonce', true, false)
+            . '<button class="' . esc_attr($class) . '">' . esc_html($label) . '</button></form>';
+        return $html;
+    };
+    $who = function ($id) {
+        $entry = fajr_odoo_entry($id);
+        if (!$entry) {
+            return array('—', '—', '');
+        }
+        $p = fajr_registration_payload($entry['data']);
+        return array(
+            esc_html(trim(($p['first_name'] ?? '') . ' ' . ($p['last_name'] ?? ''))) . '<br><small>' . esc_html($p['email'] ?? '') . '</small>',
+            esc_html($p['study_mode'] ?? ''),
+            esc_html(substr((string) $entry['created'], 0, 16)),
+        );
+    };
+    $reasons = array('odoo_failed' => 'Odoo failed at registration', 'no_response' => 'No answer at registration', 'backfill' => 'Old registration check');
+
+    echo '<p>Registrations whose student was not created in Odoo. WordPress retries them in the background and, once the student '
+        . 'is in Odoo, the student gets their code by email. Waiting: <b>' . count($groups['waiting']) . '</b> · Needs attention: <b>'
+        . count($groups['attention']) . '</b></p>';
+
+    $table = function ($title, $items, $actions) use ($who, $reasons, $form) {
+        echo '<h2>' . esc_html($title) . ' (' . count($items) . ')</h2><table class="widefat striped"><thead><tr><th>Entry</th><th>Student</th>'
+            . '<th>Mode</th><th>Registered</th><th>Why</th><th>Tries</th><th>Status</th><th></th></tr></thead><tbody>';
+        if (!$items) {
+            echo '<tr><td colspan="8">None.</td></tr>';
+        }
+        foreach ($items as $id => $item) {
+            list($student, $mode, $created) = $who($id);
+            $status = esc_html($item['note']);
+            if ($item['state'] === 'waiting') {
+                $status = ($status ? $status . '<br>' : '') . '<small>Next try: ' . esc_html(wp_date('Y-m-d H:i', $item['next'])) . '</small>';
+            }
+            if ($item['code'] !== '') {
+                $status .= '<br><code>' . esc_html($item['code']) . '</code>';
+            }
+            echo '<tr><td>#' . (int) $id . '</td><td>' . $student . '</td><td>' . $mode . '</td><td>' . $created . '</td><td>'
+                . esc_html(isset($reasons[$item['reason']]) ? $reasons[$item['reason']] : $item['reason']) . '</td><td>' . (int) $item['tries']
+                . '</td><td>' . $status . '</td><td>'
+                . ($actions ? $form('retry', 'Retry now', $id, 'button button-small') . ' ' . $form('remove', 'Remove', $id, 'button-link') : '')
+                . '</td></tr>';
+        }
+        echo '</tbody></table>';
+    };
+    $table('Needs attention', $groups['attention'], true);
+    $table('Waiting', $groups['waiting'], true);
+    if ($groups['waiting']) {
+        echo '<p>' . $form('run', 'Process now (8)', 0, 'button button-primary') . '</p>';
+    }
+
+    echo '<h2>Check old registrations</h2><p>Sends every admission-form entry since the date to Odoo again. Students already in Odoo are '
+        . 'left as they are; missing ones are created and get their code by email. A student whose email was changed in Odoo is not '
+        . 'created twice (same name and birth date): it is listed under "Needs attention".</p><p>'
+        . $form('backfill', 'Check registrations since this date', 0, 'button',
+            '<input type="date" name="since" value="2026-11-08" required> '
+            . '<label style="margin:0 10px"><input type="checkbox" name="onsite" value="1"> include on-site registrations</label> ')
+        . '</p>';
+    $table('Done (latest)', array_slice($groups['done'], 0, 50, true), false);
 }

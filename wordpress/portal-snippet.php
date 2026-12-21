@@ -1394,6 +1394,9 @@ function fajr_portal_admin_page() {
         return;
     }
     $tabs = array('requests' => 'Link requests', 'accounts' => 'Accounts');
+    if (function_exists('fajr_odoo_sync_admin_tab')) {
+        $tabs['odoo'] = 'Odoo sync';
+    }
     if (function_exists('fajr_pcal_admin_tab')) {
         $tabs['calendar'] = 'Calendar';
     }
@@ -1413,6 +1416,8 @@ function fajr_portal_admin_page() {
         fajr_portal_admin_requests();
     } elseif ($tab === 'calendar') {
         fajr_pcal_admin_tab();
+    } elseif ($tab === 'odoo') {
+        fajr_odoo_sync_admin_tab();
     } else {
         fajr_portal_admin_accounts();
     }

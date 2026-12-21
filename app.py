@@ -81,6 +81,8 @@ FORCE_PASSWORD_CHANGE = os.getenv("FORCE_PASSWORD_CHANGE", "true").strip().lower
 # نسخة (BCC) من كل إيميل بيتبعت للطالب بتروح لإيميل الفريق عشان يتابعوا. اختياري: لو فاضي مفيش نسخة.
 # بنحطه في متغير بيئة (مش في الكود) لأن الريبو عام.
 TEAM_COPY_EMAIL = (os.getenv("TEAM_COPY_EMAIL") or "").strip()
+# تنبيه للفريق لما طالب مايتعملش في Odoo وقت التسجيل (أو ووردبريس يبطّل يعيد المحاولة). الافتراضي = إيميل الفريق
+ODOO_ALERT_EMAIL = (os.getenv("ODOO_ALERT_EMAIL") or "").strip() or TEAM_COPY_EMAIL
 
 # رابط "نسيت كلمة المرور" في إيميل الطالب المسجل سابقًا بيفتح صفحة في الخدمة دي (مش في Moodle).
 # على Render المتغير RENDER_EXTERNAL_URL بيتضبط تلقائيًا. لو مفيش عنوان، بيرجع رابط Moodle القديم.
@@ -516,18 +518,10 @@ def _register_onsite(data, first_name, last_name, arabic_name, mobile, email, bi
     تسجيل أونسايت: الطالب بيتعمل في Odoo بس، في الفرع اللي اختاره في فورم القبول (والكود بيطلع حسب الفرع)،
     وإيميل ترحيب فيه الكود. من غير Moodle. فرع ناقص أو مش معروف = مايتسجلش (القسم يسجله يدويًا زي الأول).
     """
-    branch = _s(data.get("branch")).upper()
-    if not branch and _s(data.get("in_egypt")).lower().startswith("no"):
-        branch = "NCR"  # تسجيل مبدئي من بلده: مفيش فرع مختار، فبيتسجل على مدينة نصر (الموظفين يغيّروه بعدين)
-    if branch not in odoo_service.ONSITE_BRANCH_IDS:
+    branch, student = _onsite_student(data, first_name, last_name, arabic_name, mobile, email, birth_date, gender)
+    if not student:
         logger.warning("Skipped: on-site submission without a valid branch (value=%r) - handled manually", branch[:20])
         return jsonify({"status": "skipped", "reason": "onsite_branch_missing"}), 200
-    address = data.get("address") if isinstance(data.get("address"), dict) else {}
-    student = {"first_name": first_name, "last_name": last_name, "arabic_name": arabic_name, "mobile": mobile,
-               "email": email, "birth_date": birth_date, "gender": gender, "onsite_branch": branch,
-               "nationality": _s(data.get("nationality"))[:60],
-               "address": {k: _s(address.get(k))[:120] for k in ("street", "street2", "city", "state", "zip") if _s(address.get(k))},
-               "attachments": _clean_attachments(data.get("attachments"))}
     warnings = []
     try:
         odoo_result = create_odoo_student(student)
@@ -543,12 +537,91 @@ def _register_onsite(data, first_name, last_name, arabic_name, mobile, email, bi
         warnings.append("odoo_failed")
         if odoo_result.get("retryable"):
             _schedule_odoo_retry(email, student, 1)
+        _alert_odoo_failure(student, "On-site (" + ONSITE_BRANCH_NAMES.get(branch, branch) + ")", odoo_result)
     code = odoo_result.get("gr_no") or ""
     if odoo_result.get("success") and not odoo_result.get("already_existed"):
         if not send_email(email, first_name, "Welcome to Fajr Center - your registration", _onsite_body(first_name, code, branch, odoo_result.get("shared_email"))):
             warnings.append("email_failed")
     status = "onsite" if odoo_result.get("success") else "partial"
     return _response(status, warnings, None, odoo_result)
+
+
+def _online_student(first_name, last_name, arabic_name, mobile, email, birth_date, gender, nationality):
+    return {
+        "first_name": first_name,
+        "last_name": last_name,
+        "arabic_name": arabic_name,
+        "mobile": mobile,
+        "email": email,
+        "birth_date": birth_date,
+        "gender": gender,
+        "nationality": nationality,
+    }
+
+
+def _onsite_student(data, first_name, last_name, arabic_name, mobile, email, birth_date, gender):
+    """(الفرع، بيانات الطالب لـ Odoo). فرع ناقص أو مش معروف = (القيمة اللي وصلت، None)"""
+    branch = _s(data.get("branch")).upper()
+    if not branch and _s(data.get("in_egypt")).lower().startswith("no"):
+        branch = "NCR"  # تسجيل مبدئي من بلده: مفيش فرع مختار، فبيتسجل على مدينة نصر (الموظفين يغيّروه بعدين)
+    if branch not in odoo_service.ONSITE_BRANCH_IDS:
+        return branch, None
+    address = data.get("address") if isinstance(data.get("address"), dict) else {}
+    return branch, {"first_name": first_name, "last_name": last_name, "arabic_name": arabic_name, "mobile": mobile,
+                    "email": email, "birth_date": birth_date, "gender": gender, "onsite_branch": branch,
+                    "nationality": _s(data.get("nationality"))[:60],
+                    "address": {k: _s(address.get(k))[:120] for k in ("street", "street2", "city", "state", "zip") if _s(address.get(k))},
+                    "attachments": _clean_attachments(data.get("attachments"))}
+
+
+def _alert_body(student, mode, odoo_result, note):
+    if odoo_result.get("retryable"):
+        reason = "Odoo was slow or unavailable at that moment."
+    else:
+        reason = "Odoo refused the data."
+    detail = str(odoo_result.get("error") or "")[:400]
+    rows = [("Name", f"{student.get('first_name', '')} {student.get('last_name', '')}".strip()),
+            ("Email", student.get("email", "")), ("Mobile", student.get("mobile", "")), ("Study mode", mode),
+            ("Reason", reason)]
+    if detail:
+        rows.append(("Odoo message", detail))
+    table = "".join(f"<tr><td style='padding:4px 10px 4px 0'><b>{html.escape(k)}</b></td>"
+                    f"<td {_LTR}>{html.escape(str(v))}</td></tr>" for k, v in rows)
+    return f"""
+    {_WRAP_OPEN}
+        <h3>A registered student was not created in Odoo</h3>
+        <table>{table}</table>
+        <p>{html.escape(note)}</p>
+        <p>WordPress: Fajr Portal &rarr; Odoo sync shows every waiting student, with a "Retry now" button.</p>
+    </div>
+    """
+
+
+def _alert_odoo_failure(student, mode, odoo_result, note=None):
+    """إيميل للفريق (في الخلفية عشان الرد على ووردبريس مايتأخرش). من غير إيميل مضبوط: لوج بس"""
+    if not ODOO_ALERT_EMAIL:
+        logger.warning("Odoo failure alert not sent: ODOO_ALERT_EMAIL / TEAM_COPY_EMAIL is not set")
+        return
+    if note is None:
+        note = ("The registration itself went through (the student got the welcome email, without a student code). "
+                "WordPress retries automatically and emails the student code once the student is in Odoo.")
+    body = _alert_body(student, mode, odoo_result, note)
+    threading.Thread(target=send_email, args=(ODOO_ALERT_EMAIL, "Fajr team", "Odoo: student not created", body),
+                     kwargs={"team_copy": False}, daemon=True).start()
+
+
+def _code_body(first_name, student_code):
+    return f"""
+    {_WRAP_OPEN}
+        <h2>Hello {html.escape(first_name)},</h2>
+        <p>Your registration at <b>Fajr Online</b> is complete. Here is your student code:</p>
+        {_student_code_html(student_code)}
+        <p>Please keep it: you need it for payments and when you contact us.</p>
+        <p>You can see your schedule, grades, payments and requests in the Student Portal:
+        <a href="https://fajr.com/student-portal/">fajr.com/student-portal</a></p>
+        <p>If you have any questions, contact us at info@fajr.com</p>
+    </div>
+    """
 
 
 def _response(status, warnings, user_id, odoo_result):
@@ -723,16 +796,7 @@ def webhook():
     # ---- 5) Odoo: إنشاء/تأكيد الطالب ----
     # بيحصل بغض النظر عن حالة الطالب في Moodle (وجوده في Moodle مش معناه إنه في Odoo)
     # خطأ Odoo مايوقفش التسجيل في Moodle، بس بيظهر في warnings واللوج
-    odoo_student = {
-        "first_name": first_name,
-        "last_name": last_name,
-        "arabic_name": arabic_name,
-        "mobile": mobile,
-        "email": email,
-        "birth_date": birth_date,
-        "gender": gender,
-        "nationality": nationality,
-    }
+    odoo_student = _online_student(first_name, last_name, arabic_name, mobile, email, birth_date, gender, nationality)
     try:
         odoo_result = create_odoo_student(odoo_student)
     except Exception:
@@ -749,6 +813,8 @@ def webhook():
         warnings.append("odoo_failed")
         if odoo_result.get("retryable"):  # Odoo واقع/مشغول: هنعيد المحاولة بعد شوية
             _schedule_odoo_retry(email, odoo_student, 1)
+        # ووردبريس كمان بيحط الطالب في طابور إعادة المحاولة (بيفضل محفوظ لو الخدمة اتعمل لها restart)
+        _alert_odoo_failure(odoo_student, "Online", odoo_result)
 
     student_code = odoo_result.get("gr_no") or ""
 
@@ -842,6 +908,84 @@ def webhook():
         warnings.append("email_failed")
 
     return _response("success" if not warnings else "partial", warnings, user_id, odoo_result)
+
+
+@app.route("/webhook/odoo", methods=["POST"])
+def webhook_odoo():
+    """
+    إعادة محاولة إنشاء طالب في Odoo بس (من غير Moodle ولا إيميل الترحيب). ووردبريس بيبعت نفس بيانات الفورم من طابور
+    "Odoo sync" (الطالب اللي Odoo فشل معاه وقت التسجيل، أو استكمال التسجيلات القديمة). آمنة للتكرار: طالب موجود
+    بنفس الإيميل = existed. طالب بنفس الاسم وتاريخ الميلاد بإيميل تاني (الإدارة غيرت إيميله) = possible_duplicate
+    ومابيتعملش طالب جديد.
+      notify=1          إيميل بكود الطالب لو اتعمل دلوقتي
+      notify_existing=1 كمان لو كان موجود (الطلب الأصلي ممكن يكون عمله بعد مهلة الانتظار والطالب ماخدش الكود)
+      final=1           آخر محاولة من ووردبريس: لو فشلت يتبعت تنبيه للفريق
+    """
+    if not WEBHOOK_SECRET:
+        return jsonify({"status": "error", "message": "server_not_configured"}), 503
+    if not _is_authorized():
+        logger.warning("Rejected Odoo retry: missing or invalid webhook token")
+        return jsonify({"status": "forbidden"}), 403
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"status": "error", "message": "json_required"}), 400
+    study_mode = classify_study_mode(_first_value(data, STUDY_MODE_KEYS))
+    if study_mode is None:
+        return jsonify({"status": "error", "message": "study_mode_unrecognized"}), 400
+    first_name, last_name = _s(data.get("first_name")), _s(data.get("last_name"))
+    email = _s(data.get("email")).lower()
+    if not EMAIL_RE.match(email):
+        return jsonify({"status": "error", "message": "a valid email is required"}), 400
+    args = (first_name, last_name, _s(data.get("arabic_name")), _s(data.get("mobile")), email,
+            _s(data.get("birth_date")) or _s(data.get("date_of_birth")), _s(data.get("gender")))
+    if study_mode == "onsite":
+        branch, student = _onsite_student(data, *args)
+        if not student:
+            return jsonify({"status": "skipped", "reason": "onsite_branch_missing"}), 200
+        mode = "On-site (" + ONSITE_BRANCH_NAMES.get(branch, branch) + ")"
+    else:
+        branch, student = "", _online_student(*args, _s(data.get("nationality"))[:60])
+        mode = "Online"
+
+    with _retry_lock:
+        if email in _pending_odoo_retries:  # إعادة المحاولة اللي في الذاكرة لسه هتشتغل: مانعملش اتنين في نفس الوقت
+            return jsonify({"status": "pending"}), 200
+    try:
+        renamed = odoo_service.find_renamed_student(student)
+    except Exception as exc:
+        logger.error("Odoo retry: duplicate check failed (%s)", type(exc).__name__)
+        return jsonify({"status": "failed", "retryable": True, "error": "odoo_unavailable"}), 200
+    if renamed:
+        logger.warning("Odoo retry: same person already in Odoo under another email (id=%s) - not created", renamed["id"])
+        return jsonify({"status": "possible_duplicate", "student_code": renamed.get("code") or ""}), 200
+
+    try:
+        odoo_result = create_odoo_student(student)
+    except Exception:
+        logger.exception("Odoo call crashed (retry)")
+        odoo_result = {"success": False, "retryable": True}
+    if not odoo_result.get("success"):
+        logger.error("Odoo retry failed for %s: %s", _mask_email(email), odoo_result.get("error"))
+        if data.get("final"):
+            _alert_odoo_failure(student, mode, odoo_result,
+                                note="WordPress stopped retrying this student. Please create the student in Odoo by hand, "
+                                     "or fix the data and press Retry now.")
+        error = "odoo_unavailable" if odoo_result.get("retryable") else str(odoo_result.get("error") or "odoo_error")[:300]
+        return jsonify({"status": "failed", "retryable": bool(odoo_result.get("retryable")), "error": error}), 200
+
+    created = not odoo_result.get("already_existed")
+    code = odoo_result.get("gr_no") or ""
+    notified = False
+    if code and data.get("notify") and (created or data.get("notify_existing")):
+        if study_mode == "onsite":
+            notified = send_email(email, first_name, "Welcome to Fajr Center - your registration",
+                                  _onsite_body(first_name, code, branch, odoo_result.get("shared_email")))
+        else:
+            notified = send_email(email, first_name, "Your Fajr Online student code", _code_body(first_name, code))
+    logger.info("Odoo retry: student %s for %s (id=%s)%s", "created" if created else "already existed",
+                _mask_email(email), odoo_result.get("odoo_student_id"), " - code emailed" if notified else "")
+    return jsonify({"status": "created" if created else "existed", "odoo": _public_odoo(odoo_result),
+                    "notified": notified}), 200
 
 
 @app.route("/reset-password", methods=["GET", "POST"])

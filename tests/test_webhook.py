@@ -1201,3 +1201,148 @@ class ClassifyStudyModeTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+# ---------------------------------------------------------------- Odoo sync (2026-12-21)
+class _InlineThread:
+    """threading.Thread اللي بيشغّل الهدف فورًا (عشان إيميل التنبيه يتشاف في الاختبار)"""
+    def __init__(self, target=None, args=(), kwargs=None, daemon=None):
+        self.target, self.args, self.kwargs = target, args, kwargs or {}
+
+    def start(self):
+        self.target(*self.args, **self.kwargs)
+
+
+class OdooAlertTests(WebhookTestCase):
+    def setUp(self):
+        super().setUp()
+        A._pending_odoo_retries.clear()
+        for patcher in (mock.patch.object(A.threading, "Thread", _InlineThread),
+                        mock.patch.object(A.threading, "Timer", FakeTimer),
+                        mock.patch.object(A, "ODOO_ALERT_EMAIL", "team@example.com")):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.addCleanup(A._pending_odoo_retries.clear)
+
+    def alerts(self):
+        return [m for m in FakeMailAPI.sent if m["to"][0]["email"] == "team@example.com"]
+
+    def test_odoo_failure_at_registration_alerts_the_team(self):
+        self.odoo.return_value = {"success": False, "error": "IntegrityError: bad value", "retryable": False}
+        self.send()
+        alerts = self.alerts()
+        self.assertEqual(len(alerts), 1)
+        self.assertEqual(alerts[0]["subject"], "Odoo: student not created")
+        self.assertIn("ali@example.com", alerts[0]["html_content"])
+        self.assertIn("Odoo refused the data", alerts[0]["html_content"])
+        self.assertNotIn("bcc", alerts[0])
+        # الطالب نفسه خد إيميل الترحيب عادي
+        self.assertTrue(any(m["to"][0]["email"] == "ali@example.com" for m in FakeMailAPI.sent))
+
+    def test_no_alert_when_odoo_works(self):
+        self.send()
+        self.assertEqual(self.alerts(), [])
+
+    def test_no_alert_address_only_logs(self):
+        self.odoo.return_value = TRANSIENT
+        with mock.patch.object(A, "ODOO_ALERT_EMAIL", ""), self.assertLogs("fajr", level="WARNING") as logs:
+            self.send()
+        self.assertEqual(self.alerts(), [])
+        self.assertIn("alert not sent", "\n".join(logs.output))
+
+
+class OdooRetryEndpointTests(WebhookTestCase):
+    def setUp(self):
+        super().setUp()
+        A._pending_odoo_retries.clear()
+        self.renamed = mock.Mock(return_value=None)
+        for patcher in (mock.patch.object(A.threading, "Thread", _InlineThread),
+                        mock.patch.object(A, "ODOO_ALERT_EMAIL", "team@example.com"),
+                        mock.patch.object(A.odoo_service, "find_renamed_student", self.renamed)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.addCleanup(A._pending_odoo_retries.clear)
+
+    def retry(self, headers=None, **fields):
+        body = dict(BASE, notify=1)
+        body.update(fields)
+        return self.client.post("/webhook/odoo", json={k: v for k, v in body.items() if v is not None},
+                                headers={"X-Webhook-Token": "s3cret"} if headers is None else headers)
+
+    def test_needs_the_webhook_token(self):
+        self.assertEqual(self.retry(headers={}).status_code, 403)
+        self.odoo.assert_not_called()
+
+    def test_creates_the_student_and_emails_the_code_without_touching_moodle(self):
+        body = self.retry().get_json()
+        self.assertEqual(body["status"], "created")
+        self.assertEqual(body["odoo"]["student_code"], "FM-2005-NCR-001634")
+        self.assertTrue(body["notified"])
+        self.assertEqual(self.moodle.calls, [])
+        self.assertEqual(self.odoo.call_args[0][0]["email"], "ali@example.com")
+        self.assertEqual(len(FakeMailAPI.sent), 1)
+        self.assertEqual(FakeMailAPI.sent[0]["subject"], "Your Fajr Online student code")
+        self.assertIn("FM-2005-NCR-001634", FakeMailAPI.sent[0]["html_content"])
+
+    def test_existing_student_gets_no_email_on_backfill(self):
+        self.odoo.return_value = {"success": True, "odoo_student_id": 7, "gr_no": "FM-1", "already_existed": True}
+        body = self.retry(notify_existing=0).get_json()
+        self.assertEqual(body["status"], "existed")
+        self.assertFalse(body["notified"])
+        self.assertEqual(FakeMailAPI.sent, [])
+
+    def test_existing_student_gets_the_code_when_the_registration_had_failed(self):
+        self.odoo.return_value = {"success": True, "odoo_student_id": 7, "gr_no": "FM-1", "already_existed": True}
+        self.assertTrue(self.retry(notify_existing=1).get_json()["notified"])
+
+    def test_same_person_under_another_email_is_not_created_again(self):
+        self.renamed.return_value = {"id": 5, "code": "FM-2026-ONL-000005"}
+        body = self.retry().get_json()
+        self.assertEqual(body, {"status": "possible_duplicate", "student_code": "FM-2026-ONL-000005"})
+        self.odoo.assert_not_called()
+        self.assertEqual(FakeMailAPI.sent, [])
+
+    def test_waits_while_the_in_memory_retry_is_pending(self):
+        A._pending_odoo_retries["ali@example.com"] = object()
+        self.assertEqual(self.retry().get_json(), {"status": "pending"})
+        self.odoo.assert_not_called()
+
+    def test_failures_and_the_final_alert(self):
+        self.odoo.return_value = TRANSIENT
+        body = self.retry().get_json()
+        self.assertEqual(body, {"status": "failed", "retryable": True, "error": "odoo_unavailable"})
+        self.assertEqual(FakeMailAPI.sent, [])  # مش آخر محاولة: من غير تنبيه
+        self.odoo.return_value = {"success": False, "error": "gender missing or unrecognized"}
+        body = self.retry(final=1).get_json()
+        self.assertEqual(body, {"status": "failed", "retryable": False, "error": "gender missing or unrecognized"})
+        self.assertEqual([m["to"][0]["email"] for m in FakeMailAPI.sent], ["team@example.com"])
+        self.assertIn("stopped retrying", FakeMailAPI.sent[0]["html_content"])
+
+    def test_onsite_entry_goes_to_its_branch_and_gets_the_onsite_welcome(self):
+        body = self.retry(study_mode="On-site", branch="DOK").get_json()
+        self.assertEqual(body["status"], "created")
+        self.assertEqual(self.odoo.call_args[0][0]["onsite_branch"], "DOK")
+        self.assertEqual(FakeMailAPI.sent[0]["subject"], "Welcome to Fajr Center - your registration")
+        self.assertEqual(self.retry(study_mode="On-site", branch="").get_json()["status"], "skipped")
+
+
+class FindRenamedStudentTests(unittest.TestCase):
+    def run_with(self, count, rows, **form):
+        models = mock.Mock()
+        models.execute_kw.side_effect = lambda db, uid, pw, model, method, *a: count if method == "search_count" else rows
+        with mock.patch.object(O, "_get_connection", return_value=(1, models)):
+            data = dict(first_name="Ali", last_name="Hassan", email="old@example.com", birth_date="25/12/2005")
+            data.update(form)
+            return O.find_renamed_student(data)
+
+    def test_email_still_in_odoo_means_no_rename(self):
+        self.assertIsNone(self.run_with(1, []))
+
+    def test_same_name_and_birth_date_under_another_email(self):
+        row = {"id": 9, "first_name": "Ali", "last_name": "Hassan", "birth_date": "2005-12-25", "email": "new@example.com",
+               O.STUDENT_CODE_FIELD: "FM-9"}
+        self.assertEqual(self.run_with(0, [row]), {"id": 9, "code": "FM-9"})
+
+    def test_different_birth_date_is_another_person(self):
+        row = {"id": 9, "first_name": "Ali", "last_name": "Hassan", "birth_date": "2001-01-01", "email": "x@example.com"}
+        self.assertIsNone(self.run_with(0, [row]))

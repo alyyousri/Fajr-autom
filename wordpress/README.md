@@ -31,6 +31,21 @@ into the plugin (`wpcode-snippet.php` → `includes/registration.php`, `portal-s
   drafts and pre-releases, and sends nothing to GitHub. "View details" shows the release notes.
 - Build locally: `python tools/build_plugin.py` → `dist/fajr-portal.zip`.
 
+## Odoo sync (plugin 1.12.0)
+
+**Fajr Portal → Odoo sync** lists registrations whose student is not in Odoo yet:
+
+- **Automatic retries:** a registration where Odoo failed (or the service did not answer) is queued and retried by WP-cron
+  every 10 minutes when due: first after 90 min, then 2/4/8/12/24 h, 8 tries in all. Stored in the option `fajr_odoo_queue`, so nothing
+  is lost when the service restarts. Once created, the student is emailed the code and the code is saved on the
+  WordPress account.
+- **Needs attention:** Odoo refused the data (fix the entry in Fluent Forms, then "Retry now"), 8 failed tries, or a
+  student with the same name and birth date already in Odoo under another email (not created twice: check by hand).
+- **Check old registrations:** queues every admission-form entry since a date (default 2026-11-08, online only unless
+  "include on-site" is ticked). 8 entries are checked every 10 minutes, or press "Process now".
+
+WP-cron runs on page visits; on a quiet site use a real cron hitting `wp-cron.php`.
+
 ## Academic calendar (plugin 1.11.0)
 
 The "Academic calendar" snippet is now part of the plugin (`wordpress/fajr-portal/includes/calendar.php`, committed
