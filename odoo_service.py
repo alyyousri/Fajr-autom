@@ -269,6 +269,39 @@ def find_same_student(email, form_data):
     return match, len(rows)
 
 
+def find_renamed_student(form_data):
+    """
+    إعادة محاولة التسجيل: هل الطالب ده موجود في Odoo بإيميل تاني؟ (الإدارة ممكن تكون غيرت إيميله بعد ما Odoo
+    عمله، فإعادة إرسال الفورم القديمة بالإيميل القديم كانت هتعمل نسخة تانية منه). لو فيه طالب بنفس الإيميل: None
+    (create_odoo_student بيتعامل معاه). غير كده: طالب بنفس الاسم الأول والأخير (وتاريخ الميلاد لو موجود في الاتنين).
+    بيرجع {"id", "code"} أو None.
+    """
+    email = str(form_data.get("email") or "").strip().lower()
+    first, last = str(form_data.get("first_name") or "").strip(), str(form_data.get("last_name") or "").strip()
+    if not first:
+        return None
+    uid, models = _get_connection()
+    fields = ["id", "first_name", "last_name", "arabic_name", "birth_date", "email", STUDENT_CODE_FIELD]
+    if email and models.execute_kw(ODOO_DB, uid, ODOO_PASSWORD, "op.student", "search_count",
+                                   [[["email", "=ilike", _ilike_exact(email)]]]):
+        return None
+    domain = [["first_name", "=ilike", _ilike_exact(first)]]
+    if last:
+        domain.append(["last_name", "=ilike", _ilike_exact(last)])
+    rows = models.execute_kw(ODOO_DB, uid, ODOO_PASSWORD, "op.student", "search_read", [domain],
+                             {"fields": fields, "limit": 20})
+    birth = _normalize_date(form_data.get("birth_date"))
+    for row in rows:
+        if str(row.get("email") or "").strip().lower() == email:
+            continue
+        row_birth = str(row.get("birth_date") or "")[:10]
+        if birth and row_birth and birth != row_birth:
+            continue
+        if _same_person(row, form_data):
+            return {"id": row["id"], "code": row.get(STUDENT_CODE_FIELD) or ""}
+    return None
+
+
 # سطر الاستثناء داخل الـ traceback اللي Odoo بيرجعه، زي: psycopg2.IntegrityError: ... أو TypeError: ... (من غير اسم موديول)
 _EXCEPTION_LINE = re.compile(r"^(?:[A-Za-z_]\w*\.)*[A-Z]\w*(?:Error|Exception|Fault|Warning)\b.*$")
 

@@ -171,9 +171,27 @@ carries the `odoo_failed` warning, and the student is queued for a retry: after 
 the service tries to create the student in Odoo again, up to `ODOO_RETRY_MAX_ATTEMPTS` times (default 3, `0` disables it).
 Log lines: `Odoo retry n/N scheduled`, `... succeeded`, and `Odoo retry GAVE UP ... add this student to Odoo manually`.
 
-Limits: the retry queue lives in memory only, so a restart or deploy of the service drops pending retries; errors caused
-by the data itself (missing gender, Odoo validation errors) are not retried. A retry never creates a duplicate: the student
-is looked up by email first.
+That in-memory queue is lost on a restart or deploy, so WordPress keeps its own durable queue (since plugin 1.12.0):
+
+- **Alert:** when Odoo fails at registration the service emails `ODOO_ALERT_EMAIL` (default: `TEAM_COPY_EMAIL`) with the
+  student's name, email, study mode and Odoo's reason.
+- **WordPress queue (Fajr Portal → Odoo sync):** the entry is queued and a WordPress cron (every 10 minutes) sends the
+  form entry to `POST /webhook/odoo` 90 minutes later, then after 2, 4, 8, 12 and 24 hours, 8 tries in all. On success
+  the student gets an email with the student code ("Your Fajr Online student code"; on-site: the on-site welcome) and
+  the code is saved on their WordPress account. Data errors (missing gender, Odoo validation) and the last failed try go
+  to "Needs attention" (and the last one alerts the team again), with "Retry now" after fixing the entry.
+- **Check old registrations:** the same tab queues every admission-form entry since a date (online only unless ticked).
+  Students already in Odoo are left as they are and get no email; missing ones are created and emailed their code.
+
+`POST /webhook/odoo` (same `X-Webhook-Token`, same body as `/webhook`) creates the student in Odoo only: no Moodle, no
+welcome email. Answers `created` / `existed` (with `odoo.student_code` and `notified`), `pending` (the in-memory retry
+is still due), `skipped` (on-site without a branch), `failed` (`retryable`, `error`) or `possible_duplicate`: no student
+has this email but one with the same first and last name (and birth date when both have one) is in Odoo under another
+email (staff changed it), so it is **not** created again. Flags: `notify` (email the code when created now),
+`notify_existing` (also when it already existed: the original call may have created it after timing out), `final`
+(alert the team if it fails).
+
+A retry never creates a duplicate: the student is looked up by email first, then by name for `/webhook/odoo`.
 
 Before going live:
 - the sender domain of `info@fajr.com` must be verified in Brevo (SPF/DKIM);
