@@ -176,6 +176,77 @@ class OdooSyncQueueTests(unittest.TestCase):
         self.assertEqual(out[9], [])             # ولا الكود يتحفظ على الحساب
 
 
+ENTRY = {"qp_registered": "no", "names": {"first_name": "Ahmed", "last_name": ""}, "phone": "+917700000000",
+         "email_1": "ahmed@example.com", "dropdown": "Classical Arabic (Foss-ha) - Kids", "dropdown_1": "Online",
+         "input_radio": "Male", "description": ""}
+
+
+@unittest.skipUnless(shutil.which("php"), "php is not installed")
+class EntryFormTests(unittest.TestCase):
+    run_php = OdooSyncQueueTests.run_php
+
+    def test_new_online_visitor_on_form_8_registers_like_the_admission_form(self):
+        out = self.run_php(
+            "$GLOBALS['users'][] = (object) array('ID' => 9, 'user_email' => 'ahmed@example.com');"
+            " $GLOBALS['replies'][] = array(200, array('status' => 'success', 'odoo' => array('success' => true,"
+            " 'already_existed' => false, 'student_code' => 'FM-2026-ONL-000777')));"
+            f" fajr_entry_register_online(70, {php(ENTRY)}, (object) array('id' => 8));"
+            " out($GLOBALS['posts']); out($GLOBALS['meta']); out(fajr_odoo_queue());")
+        self.assertEqual(len(out[0]), 1)
+        post = out[0][0]
+        self.assertTrue(post["url"].endswith("/webhook"))
+        body = post["body"]
+        self.assertEqual(body["study_mode"], "Online")
+        self.assertEqual(body["email"], "ahmed@example.com")
+        self.assertEqual((body["first_name"], body["last_name"]), ("Ahmed", ""))
+        self.assertEqual(body["gender"], "Male")
+        self.assertEqual(body["mobile"], "+917700000000")
+        self.assertEqual(body["requested_course"], "Classical Arabic (Foss-ha) - Kids")
+        self.assertEqual(body["branch"], "")  # الكورس مايتبعتش كفرع
+        self.assertEqual(out[1], {"9": {"fajr_student_code": "FM-2026-ONL-000777"}})
+        self.assertEqual(out[2], [])
+
+    def test_full_name_in_one_box_is_split(self):
+        out = self.run_php(f"out(fajr_entry_registration_data({php(dict(ENTRY, names='Ahmed Ali Khan'))}));")
+        self.assertEqual((out[0]["first_name"], out[0]["last_name"]), ("Ahmed", "Ali Khan"))
+
+    def test_existing_students_on_site_and_other_forms_are_left_alone(self):
+        out = self.run_php(
+            f"out(fajr_entry_registration_data({php(dict(ENTRY, qp_registered='yes'))}));"
+            f" out(fajr_entry_registration_data({php(dict(ENTRY, dropdown_1='Somewhere'))}));"
+            f" out(fajr_entry_registration_data({php(dict(ENTRY, email_1=''))}));"
+            f" fajr_entry_register_online(71, {php(ENTRY)}, (object) array('id' => 9)); out($GLOBALS['posts']);"
+            f" out(fajr_registration_form_data(4, {php(ENTRY)}));")
+        self.assertEqual(out, [None, None, None, [], None])
+
+    def test_new_on_site_visitor_goes_to_odoo_in_the_chosen_branch_with_the_admission_fields(self):
+        data = dict(ENTRY, dropdown_1="DOK", names={"first_name": "Omar", "last_name": "Said"}, datetime_1="2012-04-05",
+                    arabic_name="عمر سعيد", **{"country-list_1": "IN"})
+        out = self.run_php(
+            "$GLOBALS['users'][] = (object) array('ID' => 9, 'user_email' => 'ahmed@example.com');"
+            f" out(fajr_entry_registration_data({php(data)})['branch']);"
+            f" out(fajr_entry_registration_data({php(dict(data, dropdown_1='Nasr City Branch'))})['branch']);"
+            f" out(fajr_entry_registration_data({php(dict(data, dropdown_1='المعادي'))})['branch']);"
+            " $GLOBALS['replies'][] = array(200, array('status' => 'onsite', 'odoo' => array('success' => true,"
+            " 'already_existed' => false, 'student_code' => 'FM-2026-DOK-000001')));"
+            f" fajr_entry_register_online(72, {php(data)}, (object) array('id' => 8)); out($GLOBALS['posts'][0]['body']);")
+        self.assertEqual(out[:3], ["DOK", "NCR", "MAD"])
+        body = out[3]
+        self.assertEqual((body["study_mode"], body["branch"]), ("On-site", "DOK"))
+        self.assertEqual((body["first_name"], body["last_name"], body["arabic_name"]), ("Omar", "Said", "عمر سعيد"))
+        self.assertEqual((body["birth_date"], body["nationality"], body["gender"]), ("2012-04-05", "IN", "Male"))
+
+    def test_queue_retry_maps_a_form_8_entry(self):
+        out = self.run_php(
+            f"$GLOBALS['entries'][70] = array(8, {php(ENTRY)}, '2026-12-21 10:00:00');"
+            " fajr_odoo_queue_add(70, 8, 'odoo_failed'); $q = fajr_odoo_queue(); $q[70]['next'] = 0; fajr_odoo_queue_save($q);"
+            " $GLOBALS['replies'][] = array(200, array('status' => 'created', 'notified' => true,"
+            " 'odoo' => array('success' => true, 'student_code' => 'FM-9')));"
+            " fajr_odoo_queue_run(); out($GLOBALS['posts'][0]['body']['study_mode']); out(fajr_odoo_queue()[70]['state']);"
+            " out(fajr_odoo_backfill('2026-12-01'));")
+        self.assertEqual(out, ["Online", "done", 2])  # الاستكمال: 55 و56 (فورم 5)، و70 خلص قبل كده
+
+
 def php(value):
     """قيمة بايثون -> تعبير PHP"""
     return f"json_decode({json.dumps(json.dumps(value))}, true)"

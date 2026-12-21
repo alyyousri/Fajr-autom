@@ -420,8 +420,14 @@ def _reset_password_body(first_name, username, password):
     """
 
 
-def _welcome_body(first_name, email, password, student_code, placement_slot):
-    if placement_slot:
+def _welcome_body(first_name, email, password, student_code, placement_slot, requested_course=""):
+    if requested_course and not placement_slot:
+        # جاي من فورم 8 (التسجيل في كورس): مفيش موعد اختبار، الفريق بيتواصل معاه
+        placement_html = (
+            f"<p>Requested course: <b><span {_LTR}>{html.escape(requested_course)}</span></b></p>"
+            "<p>Our team will contact you to arrange your placement test.</p>"
+        )
+    elif placement_slot:
         placement_html = (
             f"<p>Your placement test time: "
             f"<b><span {_LTR}>{html.escape(placement_slot)}</span></b></p>"
@@ -842,7 +848,8 @@ def webhook():
     password = generate_password()
     user_payload = {
         "users[0][firstname]": first_name,
-        "users[0][lastname]": last_name,
+        # Moodle بيرفض اسم عائلة فاضي (فورم 8 فيها اسم واحد ساعات)
+        "users[0][lastname]": last_name or "-",
         "users[0][email]": email,
         "users[0][username]": email,
         "users[0][password]": password,
@@ -903,7 +910,8 @@ def webhook():
 
     # ---- 10) إيميل الترحيب ----
     if not send_email(email, first_name, "Welcome to Fajr Online 🎉",
-                      _welcome_body(first_name, email, password, student_code, placement_slot)):
+                      _welcome_body(first_name, email, password, student_code, placement_slot,
+                                    _s(data.get("requested_course"))[:120])):
         # كلمة المرور مش متخزنة في أي مكان: لازم يعمل "نسيت كلمة المرور" أو يتم إعادة تعيينها
         warnings.append("email_failed")
 

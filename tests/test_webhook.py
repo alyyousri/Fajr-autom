@@ -1346,3 +1346,39 @@ class FindRenamedStudentTests(unittest.TestCase):
     def test_different_birth_date_is_another_person(self):
         row = {"id": 9, "first_name": "Ali", "last_name": "Hassan", "birth_date": "2001-01-01", "email": "x@example.com"}
         self.assertIsNone(self.run_with(0, [row]))
+
+
+# ---------------------------------------------------------------- فورم 8: طالب جديد أونلاين (2026-12-21)
+class EntryFormRegistrationTests(WebhookTestCase):
+    def test_requested_course_replaces_the_placement_time_and_single_name_gets_a_moodle_last_name(self):
+        body = self.send(last_name=None, birth_date=None, requested_course="Classical Arabic (Foss-ha) - Kids").get_json()
+        self.assertEqual(body["status"], "success")
+        self.assertEqual(self.moodle.call("core_user_create_users")["users[0][lastname]"], "-")
+        html_content = FakeMailAPI.sent[0]["html_content"]
+        self.assertIn("Requested course: <b><span", html_content)
+        self.assertIn("Classical Arabic (Foss-ha) - Kids", html_content)
+        self.assertIn("contact you to arrange your placement test", html_content)
+        self.assertNotIn("as selected in the registration form", html_content)
+
+    def test_admission_form_welcome_is_unchanged(self):
+        self.send()
+        self.assertIn("as selected in the registration form", FakeMailAPI.sent[0]["html_content"])
+
+
+class OdooBirthDateTests(unittest.TestCase):
+    def created_vals(self, birth_date):
+        models = mock.Mock()
+        models.execute_kw.side_effect = [65701, [{O.STUDENT_CODE_FIELD: "FM-1"}]]
+        with mock.patch.object(O, "find_student_by_email", return_value=None), \
+                mock.patch.object(O, "_get_connection", return_value=(1, models)), \
+                mock.patch.object(O, "_extra_student_vals", return_value={}):
+            result = O.create_odoo_student({"first_name": "Ahmed", "email": "a@x.com", "gender": "Male",
+                                            "birth_date": birth_date})
+        self.assertTrue(result["success"])
+        return models.execute_kw.call_args_list[0][0][5][0]
+
+    def test_no_birth_date_is_left_out_not_sent_as_false(self):
+        # False بيوقع قيد Odoo (TypeError: '>' between bool and date) والطالب مايتعملش
+        self.assertNotIn("birth_date", self.created_vals(""))
+        self.assertNotIn("birth_date", self.created_vals("31/02/2005"))
+        self.assertEqual(self.created_vals("25/12/2005")["birth_date"], "2005-12-25")

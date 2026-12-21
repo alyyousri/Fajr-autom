@@ -72,7 +72,7 @@ function fajr_field_map() {
         'last_name'      => array('last_name', 'names.last_name'),
         'arabic_name'    => array('arabic_name'),
         'mobile'         => array('mobile', 'phone'),
-        'email'          => array('email'),
+        'email'          => array('email', 'email_1'),
         // Date of birth في فورم القبول: Name Attribute = datetime_1
         'birth_date'     => array('birth_date', 'date_of_birth', 'datetime_1'),
         // اسم حقل الجنس في فورم القبول (Name Attribute في Fluent Forms) هو input_radio
@@ -88,6 +88,8 @@ function fajr_field_map() {
         // موعد اختبار تحديد المستوى اللي الطالب اختاره من الكالندر (اختياري)
         // كالندر الحجز (Fluent Booking) في الفورم: Name Attribute = fcal_booking
         'placement_slot' => array('placement_slot', 'placement_date', 'exam_date', 'fcal_booking'),
+        // فورم 8 (طالب جديد أونلاين): الكورس اللي اختاره، بيظهر في إيميل الترحيب بدل موعد الاختبار
+        'requested_course' => array('requested_course'),
     );
 }
 
@@ -258,11 +260,18 @@ function fajr_registration_payload($formData) {
 function fajr_send_to_webhook($entryId, $formData, $form) {
 
     // نشتغل بس على فورم القبول. أي فورم تاني بيتسجل في اللوج بس (رقمه، بدون أي بيانات)
-    // عشان لو الرقم اتغير نلاحظ فورًا بدل ما السنيبت يسكت.
+    // عشان لو الرقم اتغير نلاحظ فورًا بدل ما السنيبت يسكت. (فورم 8 ليها fajr_entry_register_online)
     if (!in_array((int) $form->id, fajr_admission_form_ids(), true)) {
-        fajr_log('Ignored form id=' . (int) $form->id . ' (admission form ids: ' . implode(',', fajr_admission_form_ids()) . ')');
+        if (!in_array((int) $form->id, fajr_entry_form_ids(), true)) {
+            fajr_log('Ignored form id=' . (int) $form->id . ' (admission form ids: ' . implode(',', fajr_admission_form_ids()) . ')');
+        }
         return;
     }
+    fajr_send_registration($entryId, $formData, (int) $form->id);
+}
+
+/** إرسال تسجيل طالب للخدمة (Odoo + Moodle + إيميل الترحيب). $formData بصيغة فورم القبول */
+function fajr_send_registration($entryId, $formData, $formId) {
 
     if (FAJR_WEBHOOK_SECRET === '') {
         fajr_log('FAJR_WEBHOOK_SECRET is empty - request NOT sent (the server would reject it with 403)');
@@ -298,7 +307,7 @@ function fajr_send_to_webhook($entryId, $formData, $form) {
     if (is_wp_error($response)) {
         fajr_log('ERROR: ' . $response->get_error_message());
         // مهلة انتظار أو الخدمة واقعة: Odoo يتعاد من الطابور (Moodle والإيميل ممكن يكونوا اتعملوا أو لأ)
-        fajr_odoo_queue_add($entryId, (int) $form->id, 'no_response');
+        fajr_odoo_queue_add($entryId, (int) $formId, 'no_response');
         return;
     }
 
@@ -313,12 +322,12 @@ function fajr_send_to_webhook($entryId, $formData, $form) {
         $GLOBALS['fajr_registration_results'][(int) $entryId] = $result;
         if (is_array($result) && (isset($result['status']) ? $result['status'] : '') !== 'skipped'
             && (empty($result['odoo']) || empty($result['odoo']['success']))) {
-            fajr_odoo_queue_add($entryId, (int) $form->id, 'odoo_failed');
+            fajr_odoo_queue_add($entryId, (int) $formId, 'odoo_failed');
         }
     } else {
         fajr_log("FAILED ({$status_code}): {$body}");
         if ($status_code >= 500) {
-            fajr_odoo_queue_add($entryId, (int) $form->id, 'no_response');
+            fajr_odoo_queue_add($entryId, (int) $formId, 'no_response');
         }
     }
 }
@@ -330,7 +339,15 @@ function fajr_send_to_webhook($entryId, $formData, $form) {
  * بيتربط أول ما يفتح البوابة، والبوابة بترفض لو الإيميل على أكتر من طالب.
  */
 function fajr_create_wp_account($entryId, $formData, $form) {
-    if (!FAJR_CREATE_WP_ACCOUNTS || !in_array((int) $form->id, fajr_admission_form_ids(), true)) {
+    if (!in_array((int) $form->id, fajr_admission_form_ids(), true)) {
+        return;
+    }
+    fajr_create_account_for($entryId, $formData);
+}
+
+/** حساب ووردبريس للطالب (بإيميله) + كوده لو Odoo عمله دلوقتي. $formData بصيغة فورم القبول */
+function fajr_create_account_for($entryId, $formData) {
+    if (!FAJR_CREATE_WP_ACCOUNTS) {
         return;
     }
     $map   = fajr_field_map();
@@ -375,6 +392,109 @@ function fajr_create_wp_account($entryId, $formData, $form) {
     }
 }
 
+
+/* =====================================================================
+ * فورم 8 (التسجيل في مستوى/كورس جديد): الزائر اللي قال "مش طالب قبل كده" بيتسجل زي فورم القبول بالظبط (2026-12-21):
+ *   أونلاين: Odoo + Moodle + كورس تحديد المستوى + إيميل الترحيب (فيه الكورس اللي اختاره) + حساب ووردبريس.
+ *   أونسايت (فرع NCR / HAY8 / DOK / MAD): Odoo في فرعه + إيميل الترحيب بالكود + حساب ووردبريس، من غير Moodle.
+ * الخانات بنفس أسماء فورم القبول (datetime_1، input_radio، country-list_1، arabic_name، address_1، ...) عشان البيانات
+ * توصل Odoo زي بعض. الطلاب القدام: زي ما هم.
+ * ===================================================================== */
+if (!defined('FAJR_ENTRY_REGISTER_ONLINE')) {
+    define('FAJR_ENTRY_REGISTER_ONLINE', true);
+}
+
+function fajr_entry_form_ids() {
+    $ids = defined('FAJR_ENTRY_FORM_IDS') ? FAJR_ENTRY_FORM_IDS : '8';
+    return array_values(array_filter(array_map('intval', explode(',', (string) $ids))));
+}
+
+/** فورم 8 -> بيانات بصيغة فورم القبول لطالب جديد أونلاين، أو null (طالب قديم، أونسايت، أو ناقص) */
+function fajr_entry_registration_data($formData) {
+    $answer = isset($formData['qp_registered']) && is_scalar($formData['qp_registered'])
+        ? strtolower(trim((string) $formData['qp_registered'])) : '';
+    if ($answer !== 'no') {
+        return null;
+    }
+    $site = fajr_entry_branch_code(fajr_get_field($formData, array('dropdown_1', 'branch')));
+    if ($site === '') {
+        return null;
+    }
+    $data = $formData;
+    unset($data['dropdown'], $data['dropdown_1']); // dropdown هنا هو الكورس (في فورم القبول هو الفرع)
+    $data['study_mode'] = $site === 'ONLINE' ? 'Online' : 'On-site';
+    $data['branch'] = $site === 'ONLINE' ? '' : $site;
+    $data['requested_course'] = fajr_get_field($formData, array('dropdown'));
+    if (empty($data['email'])) {
+        $data['email'] = fajr_get_field($formData, array('email_1'));
+    }
+    // الاسم: حقل Name (first/last) أو اسم كامل في خانة واحدة
+    $first = fajr_get_field($formData, array('first_name', 'names.first_name'));
+    $last = fajr_get_field($formData, array('last_name', 'names.last_name'));
+    if ($first === '' && isset($formData['names']) && is_scalar($formData['names'])) {
+        $first = sanitize_text_field((string) $formData['names']);
+    }
+    if ($last === '' && preg_match('/^(\S+)\s+(.+)$/u', $first, $m)) {
+        $first = $m[1];
+        $last = $m[2];
+    }
+    $data['first_name'] = $first;
+    $data['last_name'] = $last;
+    if ($first === '' || !is_email(sanitize_email($data['email']))) {
+        return null;
+    }
+    return $data;
+}
+
+/** خانة الفرع في فورم 8 -> ONLINE / NCR / HAY8 / DOK / MAD أو '' (القيمة أو الاسم المكتوب) */
+function fajr_entry_branch_code($value) {
+    $v = strtolower(trim((string) $value));
+    if ($v === '') {
+        return '';
+    }
+    if (preg_match('/online|أون\s*لاين|اون\s*لاين/iu', $v)) {
+        return 'ONLINE';
+    }
+    $codes = array('ncr' => 'NCR', 'hay8' => 'HAY8', 'dok' => 'DOK', 'mad' => 'MAD');
+    if (isset($codes[$v])) {
+        return $codes[$v];
+    }
+    foreach (array('/nasr|نصر/u' => 'NCR', '/hay|8th|eighth|thamen|الثامن/u' => 'HAY8', '/dok+i|الدقي/u' => 'DOK',
+                   '/ma+d+i|المعادي/u' => 'MAD') as $pattern => $code) {
+        if (preg_match($pattern, $v)) {
+            return $code;
+        }
+    }
+    return '';
+}
+
+/** بيانات أي إدخال بصيغة فورم القبول (للطابور والتسجيل اليدوي)، أو null لو مش تسجيل طالب جديد */
+function fajr_registration_form_data($formId, $formData) {
+    if (in_array((int) $formId, fajr_admission_form_ids(), true)) {
+        return $formData;
+    }
+    if (in_array((int) $formId, fajr_entry_form_ids(), true)) {
+        return fajr_entry_registration_data($formData);
+    }
+    return null;
+}
+
+function fajr_entry_register_online($entryId, $formData, $form) {
+    if (!FAJR_ENTRY_REGISTER_ONLINE || !in_array((int) $form->id, fajr_entry_form_ids(), true)) {
+        return;
+    }
+    if (function_exists('is_user_logged_in') && is_user_logged_in() && fajr_student_code_of(get_current_user_id()) !== '') {
+        return; // طالب مسجل دخول بكوده
+    }
+    $data = fajr_entry_registration_data($formData);
+    if ($data === null) {
+        return;
+    }
+    fajr_log('Form ' . (int) $form->id . ' entry ' . (int) $entryId . ': new online student - registering like the admission form');
+    fajr_send_registration($entryId, $data, (int) $form->id);
+    fajr_create_account_for($entryId, $data);
+}
+add_action('fluentform_submission_inserted', 'fajr_entry_register_online', 25, 3);
 
 /* =====================================================================
  * Odoo sync: طابور إعادة إنشاء الطالب في Odoo (2026-12-21)
@@ -466,7 +586,13 @@ function fajr_odoo_queue_try($entryId, $item) {
         $item['note'] = 'The form entry no longer exists in Fluent Forms.';
         return $item;
     }
-    $payload = fajr_registration_payload($entry['data']);
+    $data = fajr_registration_form_data($entry['form'], $entry['data']);
+    if ($data === null) {
+        $item['state'] = 'done';
+        $item['note'] = 'Not a new-student registration (nothing to send).';
+        return $item;
+    }
+    $payload = fajr_registration_payload($data);
     if ($payload === null) {
         $item['state'] = 'attention';
         $item['note'] = 'Study mode is missing in the form entry.';
@@ -603,17 +729,24 @@ add_action('init', function () {
 /** استكمال: إدخالات فورم القبول من تاريخ $since (Y-m-d) للطابور. بيرجع عدد اللي اتضافوا */
 function fajr_odoo_backfill($since, $online_only = true) {
     global $wpdb;
-    $ids = fajr_admission_form_ids();
+    $ids = array_merge(fajr_admission_form_ids(), fajr_entry_form_ids());
     if (!$ids || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $since)) {
         return 0;
     }
     $in = implode(',', array_map('intval', $ids));
     $rows = $wpdb->get_results($wpdb->prepare(
-        "SELECT id, form_id FROM {$wpdb->prefix}fluentform_submissions WHERE form_id IN ($in) AND created_at >= %s"
+        "SELECT id, form_id, response FROM {$wpdb->prefix}fluentform_submissions WHERE form_id IN ($in) AND created_at >= %s"
         . " AND status <> 'trashed' ORDER BY id", $since . ' 00:00:00'
     ));
     $added = 0;
     foreach ((array) $rows as $row) {
+        if (in_array((int) $row->form_id, fajr_entry_form_ids(), true)) {
+            // فورم 8: الطلاب الجداد الأونلاين بس
+            $data = isset($row->response) ? json_decode($row->response, true) : null;
+            if (!is_array($data) || fajr_entry_registration_data($data) === null) {
+                continue;
+            }
+        }
         $added += fajr_odoo_queue_add((int) $row->id, (int) $row->form_id, 'backfill', $online_only) ? 1 : 0;
     }
     fajr_log('Odoo sync: backfill since ' . $since . ' queued ' . $added . ' entries');
@@ -644,6 +777,23 @@ function fajr_odoo_admin_action() {
         $added = fajr_odoo_backfill($since, empty($_POST['onsite']));
         $message = $added . ' registration(s) since ' . $since . ' added. They are checked in the background, 8 every 10 minutes'
             . ' (or press "Process now").';
+    } elseif ($do === 'register' && $id) {
+        $entry = fajr_odoo_entry($id);
+        $data = $entry ? fajr_registration_form_data($entry['form'], $entry['data']) : null;
+        if (!$entry) {
+            $message = 'Entry #' . $id . ' was not found.';
+        } elseif ($data === null) {
+            $message = 'Entry #' . $id . ' is not a new-student registration (admission form, or form ' . implode(',', fajr_entry_form_ids())
+                . ' with "No" and an online branch).';
+        } else {
+            fajr_send_registration($id, $data, $entry['form']);
+            fajr_create_account_for($id, $data);
+            $result = isset($GLOBALS['fajr_registration_results'][$id]) ? $GLOBALS['fajr_registration_results'][$id] : null;
+            $status = is_array($result) && isset($result['status']) ? $result['status'] : 'no answer';
+            $code = is_array($result) && !empty($result['odoo']['student_code']) ? ' Student code: ' . $result['odoo']['student_code'] . '.' : '';
+            $message = 'Entry #' . $id . ' sent as a new registration: ' . $status . '.' . $code
+                . ($status === 'exists' ? ' (already had a Moodle account: an "already registered" email was sent)' : '');
+        }
     } elseif ($do === 'run') {
         $count = fajr_odoo_queue_run(8);
         $message = $count . ' registration(s) checked.';
@@ -674,7 +824,8 @@ function fajr_odoo_sync_admin_tab() {
         if (!$entry) {
             return array('—', '—', '');
         }
-        $p = fajr_registration_payload($entry['data']);
+        $data = fajr_registration_form_data($entry['form'], $entry['data']);
+        $p = $data === null ? array() : (array) fajr_registration_payload($data);
         return array(
             esc_html(trim(($p['first_name'] ?? '') . ' ' . ($p['last_name'] ?? ''))) . '<br><small>' . esc_html($p['email'] ?? '') . '</small>',
             esc_html($p['study_mode'] ?? ''),
@@ -722,6 +873,11 @@ function fajr_odoo_sync_admin_tab() {
         . $form('backfill', 'Check registrations since this date', 0, 'button',
             '<input type="date" name="since" value="2026-11-08" required> '
             . '<label style="margin:0 10px"><input type="checkbox" name="onsite" value="1"> include on-site registrations</label> ')
+        . '</p>';
+    echo '<h2>Register a form entry</h2><p>Sends one form entry as a full new registration (Odoo, Moodle, placement course, welcome email, '
+        . 'WordPress account), like the admission form. For an entry that came in before this was automatic, e.g. a new online student '
+        . 'on form ' . esc_html(implode(',', fajr_entry_form_ids())) . '. Safe to repeat: an existing student is not created twice.</p><p>'
+        . $form('register', 'Register this entry', 0, 'button', '<input type="number" name="entry" min="1" placeholder="Entry ID" required> ')
         . '</p>';
     $table('Done (latest)', array_slice($groups['done'], 0, 50, true), false);
 }
