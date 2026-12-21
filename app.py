@@ -1525,6 +1525,30 @@ def portal_admin_email():
 
 
 # ===== الدخول المباشر لـ Moodle من البوابة (قرار صاحب المشروع 2026-12-15) =====
+# الطالب اللي بيدخل Moodle من زر البوابة مابيعرفش كلمة المرور المؤقتة (أو ضاع إيميلها)، فصفحة "غيّر كلمة المرور"
+# اللي Moodle بيفرضها أول مرة بتقفله (بتطلب كلمة المرور الحالية). فبنشيل الإلزام ده قبل ما يدخل (قرار صاحب المشروع
+# 2026-12-21). مرة واحدة لكل إيميل في كل عملية، وأي فشل مايوقفش الدخول.
+_password_change_cleared = set()
+
+
+def _clear_forced_password_change(email):
+    email = str(email or "").strip().lower()
+    if not email or email in _password_change_cleared:
+        return
+    try:
+        user = _find_exact_user(moodle_call("core_user_get_users", {
+            "criteria[0][key]": "email", "criteria[0][value]": email}), email)
+        if user:
+            moodle_call("core_user_update_users", {
+                "users[0][id]": user["id"],
+                "users[0][preferences][0][type]": "auth_forcepasswordchange",
+                "users[0][preferences][0][value]": "0",
+            })
+        _password_change_cleared.add(email)
+    except MoodleError as exc:
+        logger.warning("Moodle login: forced password change not cleared (%s)", exc)
+
+
 @app.route("/portal/moodle/login", methods=["POST"])
 def portal_moodle_login():
     """
@@ -1558,6 +1582,7 @@ def portal_moodle_login():
     if not isinstance(url, str) or not url.startswith(MOODLE_URL + "/"):
         logger.warning("Moodle login: unexpected answer from auth_userkey")
         return _portal_json({"status": "unavailable"})
+    _clear_forced_password_change(email)
     target = f"{MOODLE_URL}/course/view.php?id={int(course_id)}" if str(course_id or "").isdigit() else f"{MOODLE_URL}/my/"
     logger.info("Moodle login: one-time link for wp user %s", claims["u"])
     return _portal_json({"status": "ok", "url": url + ("&" if "?" in url else "?") + "wantsurl=" + quote(target, safe="")})
