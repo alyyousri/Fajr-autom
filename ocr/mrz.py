@@ -80,12 +80,17 @@ def parse_line2(line):
     return None
 
 
+def _name_line(line):
+    """سطر شكله سطر الاسم: P (أو أي حرف) ثم < ثم 3 حروف الدولة ثم اسم فيه << (الـ < اللي في الآخر ساعات مابتتقراش)"""
+    return len(line) >= 8 and line[1] == "<" and bool(re.fullmatch(r"[A-Z<]{3}", line[2:5])) and "<<" in line[5:]
+
+
 def parse_name(line):
     """
     السطر الأول: P<XXXSURNAME<<GIVEN<NAMES<<<... -> (اسم العائلة، الأسماء) بالشكل العادي، أو ("", "").
     مالوش رقم تحقق: بيرجع كاقتراح.
     """
-    if not line.startswith("P") or len(line) < 8 or "<<" not in line[5:]:
+    if not _name_line(line):
         return "", ""
     names = line[5:].rstrip("<K")  # الـ < الكتير في الآخر ساعات بتتقرا K
     surname, _, given = names.partition("<<")
@@ -93,21 +98,31 @@ def parse_name(line):
     return tidy(surname), tidy(given.split("<<")[0])
 
 
+def find_name(lines):
+    """
+    الاسم من أي سطر شكله سطر الاسم، بأي ترتيب رجعت السطور (القراءة ساعات بترجع السطر التاني الأول، أو السطر الأول
+    قصير من غير الـ < اللي في الآخر). بيرجع (اسم العائلة، الأسماء) أو ("", "").
+    """
+    for line in (clean_line(item) for item in lines):
+        surname, given = parse_name(line)
+        if surname or given:
+            return surname, given
+    return "", ""
+
+
 def parse(lines):
     """
-    سطور OCR (بأي ترتيب) -> بيانات الجواز أو None. السطر التاني لازم أرقام تحققه تبقى صح، والاسم من السطر اللي قبله.
+    سطور OCR (بأي ترتيب) -> بيانات الجواز أو None. السطر التاني لازم أرقام تحققه تبقى صح، والاسم من أي سطر شكله
+    سطر الاسم (find_name).
     """
     cleaned = [clean_line(line) for line in lines]
-    cleaned = [line for line in cleaned if len(line) >= 28]
-    for index, line in enumerate(cleaned):
+    for line in cleaned:
+        if len(line) < 28:
+            continue
         found = parse_line2(line)
         if not found:
             continue
-        surname = given = ""
-        for previous in reversed(cleaned[:index]):
-            if previous.startswith("P"):
-                surname, given = parse_name(previous)
-                break
+        surname, given = find_name([other for other in cleaned if other != line])
         found.update({"surname": surname, "given_names": given})
         return found
     return None
