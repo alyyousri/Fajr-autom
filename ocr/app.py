@@ -13,14 +13,15 @@ GET /health  للتنبيه: الخطة المجانية بتنام بعد 15 د
 import base64
 import binascii
 import hmac
-import io
+import json
 import logging
 import os
+import subprocess
+import sys
 import threading
 
 from flask import Flask, jsonify, request
 
-import mrz
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger("fajr_ocr")
@@ -28,73 +29,21 @@ logger = logging.getLogger("fajr_ocr")
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 14 * 1024 * 1024
 WEBHOOK_SECRET = (os.getenv("WEBHOOK_SECRET") or "").strip()
-MAX_SIDE = 1600
 
-_engine = None
-_engine_lock = threading.Lock()
 _ocr_slot = threading.Semaphore(1)  # قراءة واحدة في نفس الوقت (الذاكرة)
-
-
-def engine():
-    """محرك RapidOCR، بيتحمل أول مرة بس، وبإعدادات ذاكرة قليلة"""
-    global _engine
-    with _engine_lock:
-        if _engine is None:
-            import onnxruntime as ort
-            original = ort.InferenceSession
-
-            class _Lean(original):
-                def __init__(self, path, sess_options=None, *args, **kwargs):
-                    options = sess_options or ort.SessionOptions()
-                    options.enable_cpu_mem_arena = False
-                    options.enable_mem_pattern = False
-                    options.intra_op_num_threads = 1
-                    options.inter_op_num_threads = 1
-                    super().__init__(path, options, *args, **kwargs)
-
-            ort.InferenceSession = _Lean
-            from rapidocr_onnxruntime import RapidOCR
-            _engine = RapidOCR(params={"Global.use_cls": False})
-        return _engine
-
-
-def _images(raw, name):
-    """الملف -> صور PIL (أول صفحتين من PDF)"""
-    from PIL import Image, ImageOps
-    if name.lower().endswith(".pdf") or raw[:5] == b"%PDF-":
-        import pypdfium2
-        pdf = pypdfium2.PdfDocument(raw)
-        pages = [pdf[i].render(scale=2).to_pil() for i in range(min(len(pdf), 2))]
-    else:
-        pages = [ImageOps.exif_transpose(Image.open(io.BytesIO(raw)))]
-    out = []
-    for page in pages:
-        page = page.convert("RGB")
-        if max(page.size) > MAX_SIDE:
-            page.thumbnail((MAX_SIDE, MAX_SIDE))
-        out.append(page)
-    return out
-
-
-def _lines(image):
-    import numpy
-    result, _ = engine()(numpy.array(image))
-    return [item[1] for item in (result or [])]
+WORKER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "worker.py")
 
 
 def read_passport(raw, name):
     """
-    بيجرب النص التحتاني من الصفحة الأول (السطرين هناك والقراءة أدق)، وبعدين الصورة كلها، وبعدين مقلوبة
-    (صورة متصورة بالعكس). أول قراءة أرقام تحققها صح بترجع.
+    القراءة في عملية منفصلة (worker.py) بتخلص وتسيب الذاكرة كلها: محرك القراءة محتاج ~360 ميجا، ولو فضل محمّل
+    في الخدمة الذاكرة بتزيد مع كل صورة لحد ما Render يقفلها (الخطة المجانية 512 ميجا، اتجرب 2026-12-22).
     """
-    for image in _images(raw, name):
-        width, height = image.size
-        tries = [image.crop((0, int(height * 0.5), width, height)), image, image.rotate(180)]
-        for attempt in tries:
-            found = mrz.parse(_lines(attempt))
-            if found:
-                return found
-    return None
+    result = subprocess.run([sys.executable, "-I", WORKER, name], input=raw, capture_output=True, timeout=100)
+    if result.returncode != 0:
+        raise RuntimeError("worker exit %s" % result.returncode)
+    found = json.loads(result.stdout.decode() or "null")
+    return found or None
 
 
 @app.route("/health")
@@ -119,7 +68,7 @@ def read():
         return jsonify({"status": "busy"}), 503
     try:
         found = read_passport(raw, name)
-    except Exception as exc:  # صورة بايظة أو نوع مش مدعوم
+    except Exception as exc:  # صورة بايظة، نوع مش مدعوم، أو القراءة طولت
         logger.warning("Read failed (%s)", type(exc).__name__)
         return jsonify({"status": "unreadable"})
     finally:
