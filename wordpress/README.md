@@ -31,6 +31,18 @@ into the plugin (`wpcode-snippet.php` → `includes/registration.php`, `portal-s
   drafts and pre-releases, and sends nothing to GitHub. "View details" shows the release notes.
 - Build locally: `python tools/build_plugin.py` → `dist/fajr-portal.zip`.
 
+## Passport autofill (plugin 1.14.0)
+
+When a student uploads the passport copy (`Passport_Copy`) on the admission form or form 8, the page shrinks the image
+(max 1600 px; a PDF up to 8 MB is sent as is) and sends it through `admin-ajax.php` (`fajr_passport_read`, nonce, 10 per
+visitor per hour) to the free reading service `fajr-ocr` (`FAJR_OCR_URL` in wp-config, e.g. `https://fajr-ocr.onrender.com`;
+empty = off). If the passport's two machine-readable lines are read **and their check digits are right**, the empty
+fields are filled and highlighted for the student to check: `passport_no`, `passport_expiry`, `datetime_1` (birth date),
+`input_radio` (gender), and the name (`names[first_name]` / `names[last_name]`, a suggestion only: the name has no check
+digit). Fields the student already typed are never overwritten. If the passport cannot be read, nothing changes and the
+student types the details. The passport number and expiry the student confirms go to Odoo (`passport_no`,
+`passport_expiry_date`). The page wakes the free service when it opens (it sleeps after 15 minutes).
+
 ## Odoo sync (plugin 1.12.0)
 
 **Fajr Portal → Odoo sync** lists registrations whose student is not in Odoo yet:

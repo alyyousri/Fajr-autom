@@ -254,3 +254,43 @@ def php(value):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(shutil.which("php"), "php is not installed")
+class PassportReadTests(unittest.TestCase):
+    """تعبئة البيانات من صورة الجواز: ووردبريس بيوصّل الصورة لخدمة القراءة ويرجع الحقول المسموحة بس"""
+
+    def run_php(self, body, ocr="https://ocr.test"):
+        prelude = (f"define('FAJR_OCR_URL', '{ocr}');\n"
+                   "function check_ajax_referer($a, $k) { return true; }\n"
+                   "function sanitize_file_name($v) { return preg_replace('/[^A-Za-z0-9._-]/', '', $v); }\n"
+                   "function wp_unslash($v) { return $v; }\n"
+                   "class Sent extends Exception {}\n"
+                   "function wp_send_json($v) { $GLOBALS['sent'] = $v; throw new Sent(); }\n"
+                   "function call() { try { fajr_passport_ajax(); } catch (Sent $e) {} return $GLOBALS['sent']; }\n")
+        with tempfile.TemporaryDirectory() as tmp:
+            case = os.path.join(tmp, "case.php")
+            with open(case, "w", encoding="utf-8") as handle:
+                handle.write(STUBS + prelude + f"require {SNIPPET!r};\n" + body + "\n")
+            result = subprocess.run(["php", case], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        return [json.loads(line) for line in result.stdout.strip().splitlines()]
+
+    def test_forwards_the_image_and_returns_only_the_read_fields(self):
+        out = self.run_php(
+            "$_SERVER['REMOTE_ADDR'] = '1.2.3.4'; $_POST = array('data' => 'data:image/jpeg;base64,' . base64_encode('img'), 'name' => 'p.jpg');"
+            " $GLOBALS['replies'][] = array(200, array('status' => 'ok', 'number' => 'L898902C3', 'birth_date' => '1974-08-12',"
+            " 'expiry_date' => '2012-04-15', 'sex' => 'Female', 'surname' => 'Eriksson', 'given_names' => 'Anna Maria', 'extra' => 'x'));"
+            " out(call()); out($GLOBALS['posts'][0]);")
+        self.assertEqual(out[0], {"status": "ok", "number": "L898902C3", "birth_date": "1974-08-12", "expiry_date": "2012-04-15",
+                                  "sex": "Female", "surname": "Eriksson", "given_names": "Anna Maria"})
+        self.assertEqual(out[1]["url"], "https://ocr.test/read")
+        self.assertEqual(out[1]["body"], {"data": "aW1n", "name": "p.jpg"})
+
+    def test_unreadable_limit_and_off(self):
+        out = self.run_php(
+            "$_SERVER['REMOTE_ADDR'] = '1.2.3.4'; $_POST = array('data' => base64_encode('img'), 'name' => 'p.jpg');"
+            " $GLOBALS['replies'][] = array(200, array('status' => 'unreadable')); out(call());"
+            " $GLOBALS['transients']['fajr_pp_' . md5('1.2.3.4')] = 10; out(call()); out(count($GLOBALS['posts']));")
+        self.assertEqual(out, [{"status": "unreadable"}, {"status": "limit"}, 1])
+        self.assertEqual(self.run_php("$_POST = array('data' => 'x'); out(call());", ocr=""), [{"status": "off"}])

@@ -552,6 +552,11 @@ def _register_onsite(data, first_name, last_name, arabic_name, mobile, email, bi
     return _response(status, warnings, None, odoo_result)
 
 
+def _passport_fields(data):
+    """رقم الجواز وتاريخ انتهائه من الفورم (الطالب أكّدهم بعد القراءة من صورة الجواز)"""
+    return {"passport_no": _s(data.get("passport_no"))[:30], "passport_expiry": _s(data.get("passport_expiry"))[:30]}
+
+
 def _online_student(first_name, last_name, arabic_name, mobile, email, birth_date, gender, nationality):
     return {
         "first_name": first_name,
@@ -577,7 +582,7 @@ def _onsite_student(data, first_name, last_name, arabic_name, mobile, email, bir
                     "email": email, "birth_date": birth_date, "gender": gender, "onsite_branch": branch,
                     "nationality": _s(data.get("nationality"))[:60],
                     "address": {k: _s(address.get(k))[:120] for k in ("street", "street2", "city", "state", "zip") if _s(address.get(k))},
-                    "attachments": _clean_attachments(data.get("attachments"))}
+                    "attachments": _clean_attachments(data.get("attachments")), **_passport_fields(data)}
 
 
 def _alert_body(student, mode, odoo_result, note):
@@ -803,6 +808,7 @@ def webhook():
     # بيحصل بغض النظر عن حالة الطالب في Moodle (وجوده في Moodle مش معناه إنه في Odoo)
     # خطأ Odoo مايوقفش التسجيل في Moodle، بس بيظهر في warnings واللوج
     odoo_student = _online_student(first_name, last_name, arabic_name, mobile, email, birth_date, gender, nationality)
+    odoo_student.update(_passport_fields(data))
     try:
         odoo_result = create_odoo_student(odoo_student)
     except Exception:
@@ -953,6 +959,7 @@ def webhook_odoo():
         mode = "On-site (" + ONSITE_BRANCH_NAMES.get(branch, branch) + ")"
     else:
         branch, student = "", _online_student(*args, _s(data.get("nationality"))[:60])
+        student.update(_passport_fields(data))
         mode = "Online"
 
     with _retry_lock:

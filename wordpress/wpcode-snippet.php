@@ -90,6 +90,9 @@ function fajr_field_map() {
         'placement_slot' => array('placement_slot', 'placement_date', 'exam_date', 'fcal_booking'),
         // فورم 8 (طالب جديد أونلاين): الكورس اللي اختاره، بيظهر في إيميل الترحيب بدل موعد الاختبار
         'requested_course' => array('requested_course'),
+        // رقم الجواز وتاريخ انتهائه (بيتملوا لوحدهم من صورة الجواز والطالب بيأكدهم، أو بيكتبهم)
+        'passport_no'      => array('passport_no'),
+        'passport_expiry'  => array('passport_expiry'),
     );
 }
 
@@ -495,6 +498,125 @@ function fajr_entry_register_online($entryId, $formData, $form) {
     fajr_create_account_for($entryId, $data);
 }
 add_action('fluentform_submission_inserted', 'fajr_entry_register_online', 25, 3);
+
+/* =====================================================================
+ * تعبئة البيانات من صورة الجواز (2026-12-22): أول ما الطالب يرفع صورة الجواز في فورم القبول أو فورم 8، الصفحة
+ * بتبعتها (مصغّرة) لووردبريس، وووردبريس بيبعتها لخدمة القراءة المجانية (FAJR_OCR_URL)، ولو سطري الجواز اتقروا
+ * وأرقام التحقق صح، الخانات الفاضية بتتملى (رقم الجواز، الانتهاء، الميلاد، الجنس، الاسم) والطالب بيراجعها ويصحح.
+ * ولو ماتقريتش، مفيش حاجة بتتغير والطالب بيكتب زي الأول. الصورة مابتتحفظش في الخدمة.
+ * ===================================================================== */
+if (!defined('FAJR_OCR_URL')) {
+    define('FAJR_OCR_URL', ''); // مثلا https://fajr-ocr.onrender.com (فاضي = الميزة مقفولة)
+}
+if (!defined('FAJR_PASSPORT_FIELD')) {
+    define('FAJR_PASSPORT_FIELD', 'Passport_Copy');
+}
+
+function fajr_passport_form($form) {
+    $id = is_object($form) && isset($form->id) ? (int) $form->id : (int) $form;
+    return $id > 0 && in_array($id, array_merge(fajr_admission_form_ids(), fajr_entry_form_ids()), true);
+}
+
+$fajr_passport_mark = function ($form) {
+    if (fajr_passport_form($form)) {
+        $GLOBALS['fajr_passport_on_page'] = true;
+    }
+};
+add_action('fluentform/before_form_render', $fajr_passport_mark, 10, 1);
+add_action('fluentform_before_form_render', $fajr_passport_mark, 10, 1);
+
+function fajr_passport_ajax() {
+    check_ajax_referer('fajr_passport', 'nonce');
+    if (FAJR_OCR_URL === '' || FAJR_WEBHOOK_SECRET === '') {
+        wp_send_json(array('status' => 'off'));
+    }
+    $ip = isset($_SERVER['REMOTE_ADDR']) ? (string) $_SERVER['REMOTE_ADDR'] : '';
+    $key = 'fajr_pp_' . md5($ip);
+    $count = (int) get_transient($key);
+    if ($count >= 10) {
+        wp_send_json(array('status' => 'limit')); // 10 صور في الساعة لكل زائر
+    }
+    set_transient($key, $count + 1, HOUR_IN_SECONDS);
+    $data = isset($_POST['data']) ? preg_replace('/^data:[^,]*,/', '', (string) wp_unslash($_POST['data'])) : '';
+    $name = isset($_POST['name']) ? sanitize_file_name(wp_unslash($_POST['name'])) : 'passport.jpg';
+    if ($data === '' || strlen($data) > 12 * 1024 * 1024 || base64_decode($data, true) === false) {
+        wp_send_json(array('status' => 'unreadable'));
+    }
+    $response = wp_remote_post(rtrim(FAJR_OCR_URL, '/') . '/read', array(
+        'timeout' => 75, // الخدمة المجانية ممكن تكون نايمة (دقيقة تقريبا)
+        'headers' => array('Content-Type' => 'application/json', 'X-Webhook-Token' => FAJR_WEBHOOK_SECRET),
+        'body' => wp_json_encode(array('data' => $data, 'name' => $name)),
+        'data_format' => 'body',
+    ));
+    $result = is_wp_error($response) ? null : json_decode(wp_remote_retrieve_body($response), true);
+    if (!is_array($result) || (isset($result['status']) ? $result['status'] : '') !== 'ok') {
+        fajr_log('Passport read: ' . (is_wp_error($response) ? 'no answer' : (is_array($result) && isset($result['status']) ? $result['status'] : 'bad answer')));
+        wp_send_json(array('status' => 'unreadable'));
+    }
+    $out = array('status' => 'ok');
+    foreach (array('number', 'birth_date', 'expiry_date', 'sex', 'surname', 'given_names') as $field) {
+        $out[$field] = isset($result[$field]) ? sanitize_text_field((string) $result[$field]) : '';
+    }
+    wp_send_json($out);
+}
+add_action('wp_ajax_fajr_passport_read', 'fajr_passport_ajax');
+add_action('wp_ajax_nopriv_fajr_passport_read', 'fajr_passport_ajax');
+
+function fajr_passport_script() {
+    if (empty($GLOBALS['fajr_passport_on_page']) || FAJR_OCR_URL === '') {
+        return;
+    }
+    $config = array(
+        'ajax' => admin_url('admin-ajax.php'), 'nonce' => wp_create_nonce('fajr_passport'),
+        'ocr' => rtrim(FAJR_OCR_URL, '/'), 'field' => FAJR_PASSPORT_FIELD,
+    );
+    ?>
+<script>
+(function(){
+var C=<?php echo wp_json_encode($config); ?>;
+try{fetch(C.ocr+'/health',{mode:'no-cors'}).catch(function(){});}catch(e){} // تصحية الخدمة المجانية
+function q(form,name){return form.querySelector('[name="'+name+'"]');}
+function note(input,text,ok){var box=input.closest('.ff-el-group')||input.parentNode,n=box.querySelector('.fajr-pp-note');
+ if(!n){n=document.createElement('div');n.className='fajr-pp-note';n.style.cssText='margin-top:6px;font-size:14px';box.appendChild(n);}
+ n.style.color=ok===false?'#b32d2e':(ok?'#1e7d32':'#555');n.textContent=text;}
+function mark(el){el.style.background='#fff8d6';el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));}
+function setText(form,name,value){var el=q(form,name);if(el&&value&&!el.value){el.value=value;mark(el);return 1;}return 0;}
+function setDate(form,name,iso){var el=q(form,name);if(!el||!iso||el.value)return 0;var p=iso.split('-');
+ if(el._flatpickr){el._flatpickr.setDate(new Date(+p[0],p[1]-1,+p[2]),true);}else{el.value=iso;}
+ mark(el._flatpickr&&el._flatpickr.altInput?el._flatpickr.altInput:el);return 1;}
+function setSex(form,sex){if(!sex)return 0;var radios=form.querySelectorAll('input[type=radio][name="input_radio"]');
+ for(var i=0;i<radios.length;i++){if(radios[i].checked)return 0;}
+ for(i=0;i<radios.length;i++){if(radios[i].value.toLowerCase()===sex.toLowerCase()){radios[i].checked=true;mark(radios[i]);return 1;}}return 0;}
+function shrink(file,done){
+ if(file.type==='application/pdf'){if(file.size>8*1024*1024)return done(null);var r=new FileReader();r.onload=function(){done(r.result)};r.readAsDataURL(file);return;}
+ if(!/^image\//.test(file.type))return done(null);
+ var img=new Image(),url=URL.createObjectURL(file);
+ img.onload=function(){var s=Math.min(1,1600/Math.max(img.width,img.height)),c=document.createElement('canvas');
+  c.width=Math.round(img.width*s);c.height=Math.round(img.height*s);c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+  URL.revokeObjectURL(url);done(c.toDataURL('image/jpeg',0.92));};
+ img.onerror=function(){done(null)};img.src=url;}
+document.addEventListener('change',function(ev){
+ var input=ev.target;if(!input||input.type!=='file'||(input.name||'').replace('[]','')!==C.field||!input.files||!input.files[0])return;
+ var form=input.closest('form'),file=input.files[0];if(!form)return;
+ note(input,'Reading your passport… this can take up to a minute.');
+ shrink(file,function(data){
+  if(!data){note(input,'We could not read this file automatically. Please type your details below.',false);return;}
+  var body=new FormData();body.append('action','fajr_passport_read');body.append('nonce',C.nonce);
+  body.append('name',file.type==='application/pdf'?'passport.pdf':'passport.jpg');body.append('data',data);
+  fetch(C.ajax,{method:'POST',body:body,credentials:'same-origin'}).then(function(r){return r.json()}).then(function(res){
+   if(!res||res.status!=='ok'){note(input,'We could not read the passport automatically. Please type your details below.',false);return;}
+   var n=setText(form,'passport_no',res.number)+setDate(form,'passport_expiry',res.expiry_date)+setDate(form,'datetime_1',res.birth_date)
+    +setSex(form,res.sex)+setText(form,'names[first_name]',res.given_names)+setText(form,'names[last_name]',res.surname);
+   note(input,n?'✔ We filled '+n+' field(s) from your passport (highlighted). Please check them and correct anything wrong.'
+     :'✔ Passport read. Your details were already filled in: please check them.',true);
+  }).catch(function(){note(input,'We could not read the passport automatically. Please type your details below.',false);});
+ });
+},true);
+})();
+</script>
+    <?php
+}
+add_action('wp_footer', 'fajr_passport_script', 30);
 
 /* =====================================================================
  * Odoo sync: طابور إعادة إنشاء الطالب في Odoo (2026-12-21)

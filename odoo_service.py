@@ -460,6 +460,13 @@ def _country_id(models, uid, value):
 def _extra_student_vals(models, uid, form_data):
     """الجنسية والعنوان من فورم القبول. أي مشكلة هنا مابتوقفش التسجيل"""
     vals = {}
+    # رقم الجواز وتاريخ انتهائه (الطالب أكّدهم في الفورم بعد ما اتقروا من صورة الجواز، أو كتبهم بنفسه)
+    passport = re.sub(r"[^A-Z0-9]", "", str(form_data.get("passport_no") or "").upper())[:20]
+    if passport:
+        vals["passport_no"] = passport
+        expiry = _normalize_date(form_data.get("passport_expiry"))
+        if expiry:
+            vals["passport_expiry_date"] = expiry
     try:
         nationality = _country_id(models, uid, form_data.get("nationality"))
         if nationality:

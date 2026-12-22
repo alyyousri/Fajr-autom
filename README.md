@@ -201,6 +201,15 @@ Before going live:
 - the sender domain of `info@fajr.com` must be verified in Brevo (SPF/DKIM);
 - if the Moodle web-service token or Brevo is restricted by IP, allow the server's IP.
 
+## Passport reading service (`ocr/`)
+
+A second, free Render service (`fajr-ocr` in `render.yaml`, plan free, root `ocr/`) reads the machine-readable zone of a
+passport photo or PDF with RapidOCR (ONNX, no system packages), checks the check digits and returns the passport number,
+birth date, expiry date, sex and the name as a suggestion (`POST /read` with `X-Webhook-Token` = the same
+`WEBHOOK_SECRET`; `GET /health`). It is separate because reading needs about 400 MB of memory. Images are read in memory
+only and never logged or stored. A value is returned only when its check digit is right; characters of the passport
+number are never guessed. Set `WEBHOOK_SECRET` on it and `FAJR_OCR_URL` in WordPress.
+
 ## Run locally
 ```bash
 python -m venv venv && source venv/bin/activate

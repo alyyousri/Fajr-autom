@@ -1,0 +1,13 @@
+# خدمة قراءة الجواز (Render، الخطة المجانية). rapidocr بيتثبت من غير dependencies بتاعته (شوف buildCommand في
+# render.yaml) عشان مايجيبش opencv-python العادي اللي محتاج مكتبات شاشة مش موجودة على Render: بنستخدم headless.
+Flask==3.1.3
+gunicorn==23.0.0
+numpy==2.5.3
+onnxruntime==1.29.0
+opencv-python-headless==5.1.0.95
+pillow==13.0.0
+pyclipper==1.4.0
+shapely==2.2.0
+PyYAML==6.0.3
+six==1.17.0
+pypdfium2==5.14.0
