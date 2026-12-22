@@ -387,6 +387,11 @@ def create_odoo_student(form_data):
             "price_list": ODOO_PRICELIST_ID,
         }
 
+        if student_vals["birth_date"] and student_vals["birth_date"] > datetime.date.today().isoformat():
+            # تاريخ في المستقبل (الطالب اختار تاريخ النهارده أو السنة غلط): Odoo بيرفض الطالب كله
+            # ("Birth Date can't be greater than current date")، فبنعمله من غير تاريخ والفريق يكمّله
+            logger.warning("Birth date ignored: it is in the future (student created without it)")
+            student_vals["birth_date"] = False
         if not student_vals["birth_date"]:
             # من غير تاريخ ميلاد (فورم 8 مافيهاش، أو التاريخ مش مفهوم): مانبعتش الحقل خالص.
             # False بيوقع قيد في Odoo بيقارن التاريخ بالنهارده (TypeError) والطالب مايتعملش

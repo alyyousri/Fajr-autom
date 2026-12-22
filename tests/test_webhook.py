@@ -1382,3 +1382,11 @@ class OdooBirthDateTests(unittest.TestCase):
         self.assertNotIn("birth_date", self.created_vals(""))
         self.assertNotIn("birth_date", self.created_vals("31/02/2005"))
         self.assertEqual(self.created_vals("25/12/2005")["birth_date"], "2005-12-25")
+
+    def test_birth_date_in_the_future_is_left_out_so_the_student_is_still_created(self):
+        # Odoo: "Birth Date can't be greater than current date!" كان بيرفض الطالب كله
+        future = (O.datetime.date.today() + O.datetime.timedelta(days=30)).isoformat()
+        with self.assertLogs("odoo_service", level="WARNING") as logs:
+            self.assertNotIn("birth_date", self.created_vals(future))
+        self.assertIn("in the future", "\n".join(logs.output))
+        self.assertEqual(self.created_vals(O.datetime.date.today().isoformat())["birth_date"], O.datetime.date.today().isoformat())

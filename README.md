@@ -193,6 +193,10 @@ email (staff changed it), so it is **not** created again. Flags: `notify` (email
 
 A retry never creates a duplicate: the student is looked up by email first, then by name for `/webhook/odoo`.
 
+Birth dates: a date Odoo cannot use is left out and the student is still created (the team completes it later):
+an unreadable or impossible date, or one in the future (Odoo refuses those with "Birth Date can't be greater than
+current date"). Before 2026-12-21 both made Odoo reject the whole student.
+
 Before going live:
 - the sender domain of `info@fajr.com` must be verified in Brevo (SPF/DKIM);
 - if the Moodle web-service token or Brevo is restricted by IP, allow the server's IP.
