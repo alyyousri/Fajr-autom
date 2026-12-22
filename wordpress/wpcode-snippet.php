@@ -576,7 +576,11 @@ function fajr_passport_script() {
 var C=<?php echo wp_json_encode($config); ?>;
 try{fetch(C.ocr+'/health',{mode:'no-cors'}).catch(function(){});}catch(e){} // تصحية الخدمة المجانية
 function q(form,name){return form.querySelector('[name="'+name+'"]');}
-function note(input,text,ok){var box=input.closest('.ff-el-group')||input.parentNode,n=box.querySelector('.fajr-pp-note');
+// Fluent Forms يستبدل حقل الملف بعد رفعه، فتُحفظ مجموعة الحقل عند الاختيار، ويُعاد البحث عنها في الاستمارة إن انفصلت عن الصفحة
+function groupOf(input){return input.closest('.ff-el-group')||input.parentNode;}
+function note(at,text,ok){var box=at.box;
+ if(!document.contains(box)){var el=at.form.querySelector('[data-name="'+C.field+'"],[name="'+C.field+'"],[name="'+C.field+'[]"]');if(el)box=at.box=groupOf(el);}
+ var n=box.querySelector('.fajr-pp-note');
  if(!n){n=document.createElement('div');n.className='fajr-pp-note';n.style.cssText='margin-top:6px;font-size:14px';box.appendChild(n);}
  n.style.color=ok===false?'#b32d2e':(ok?'#1e7d32':'#555');n.textContent=text;}
 function mark(el){el.style.background='#fff8d6';el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));}
@@ -598,18 +602,19 @@ function shrink(file,done){
 document.addEventListener('change',function(ev){
  var input=ev.target;if(!input||input.type!=='file'||(input.name||'').replace('[]','')!==C.field||!input.files||!input.files[0])return;
  var form=input.closest('form'),file=input.files[0];if(!form)return;
- note(input,'Reading your passport… this can take up to a minute.');
+ var at={form:form,box:groupOf(input)};
+ note(at,'Reading your passport… this can take up to a minute.');
  shrink(file,function(data){
-  if(!data){note(input,'We could not read this file automatically. Please type your details below.',false);return;}
+  if(!data){note(at,'We could not read this file automatically. Please type your details below.',false);return;}
   var body=new FormData();body.append('action','fajr_passport_read');body.append('nonce',C.nonce);
   body.append('name',file.type==='application/pdf'?'passport.pdf':'passport.jpg');body.append('data',data);
   fetch(C.ajax,{method:'POST',body:body,credentials:'same-origin'}).then(function(r){return r.json()}).then(function(res){
-   if(!res||res.status!=='ok'){note(input,'We could not read the passport automatically. Please type your details below.',false);return;}
+   if(!res||res.status!=='ok'){note(at,'We could not read the passport automatically. Please type your details below.',false);return;}
    var n=setText(form,'passport_no',res.number)+setDate(form,'passport_expiry',res.expiry_date)+setDate(form,'datetime_1',res.birth_date)
     +setSex(form,res.sex)+setText(form,'names[first_name]',res.given_names)+setText(form,'names[last_name]',res.surname);
-   note(input,n?'✔ We filled '+n+' field(s) from your passport (highlighted). Please check them and correct anything wrong.'
+   note(at,n?'✔ We filled '+n+' field(s) from your passport (highlighted). Please check them and correct anything wrong.'
      :'✔ Passport read. Your details were already filled in: please check them.',true);
-  }).catch(function(){note(input,'We could not read the passport automatically. Please type your details below.',false);});
+  }).catch(function(){note(at,'We could not read the passport automatically. Please type your details below.',false);});
  });
 },true);
 })();
