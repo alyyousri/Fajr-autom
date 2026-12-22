@@ -294,3 +294,78 @@ class PassportReadTests(unittest.TestCase):
             " $GLOBALS['transients']['fajr_pp_' . md5('1.2.3.4')] = 10; out(call()); out(count($GLOBALS['posts']));")
         self.assertEqual(out, [{"status": "unreadable"}, {"status": "limit"}, 1])
         self.assertEqual(self.run_php("$_POST = array('data' => 'x'); out(call());", ocr=""), [{"status": "off"}])
+
+
+PASSPORT_DOM = r"""
+const vm = require('vm');
+function El(tag, attrs) { this.tag = tag; this.attrs = attrs || {}; this.children = []; this.parentNode = null;
+  this.style = {}; this.value = ''; this.className = this.attrs['class'] || ''; this.textContent = '';
+  this.name = this.attrs.name || ''; this.type = this.attrs.type || ''; }
+El.prototype.appendChild = function (c) { if (c.parentNode) c.parentNode.removeChild(c); c.parentNode = this; this.children.push(c); return c; };
+El.prototype.removeChild = function (c) { this.children = this.children.filter(x => x !== c); c.parentNode = null; return c; };
+El.prototype.matches = function (sel) {
+  return sel.split(',').some(one => { one = one.trim();
+    if (one[0] === '.') return (' ' + this.className + ' ').includes(' ' + one.slice(1) + ' ');
+    const m = one.match(/^\[([\w-]+)="(.*)"\]$/); if (m) return m[1] === 'name' ? this.name === m[2] : this.attrs[m[1]] === m[2];
+    return this.tag === one; }); };
+El.prototype.closest = function (sel) { for (let e = this; e && e.matches; e = e.parentNode) if (e.matches(sel)) return e; return null; };
+El.prototype.querySelector = function (sel) { for (const c of this.children) { if (c.matches(sel)) return c; const f = c.querySelector(sel); if (f) return f; } return null; };
+El.prototype.querySelectorAll = function () { return []; };
+El.prototype.dispatchEvent = function () {};
+const body = new El('body'), listeners = [];
+const document = { body, createElement: t => new El(t), addEventListener: (t, f) => listeners.push(f),
+  contains: e => { for (; e; e = e.parentNode) if (e === body) return true; return false; } };
+const form = body.appendChild(new El('form'));
+let group = form.appendChild(new El('div', {'class': 'ff-el-group', 'data-name': 'Passport_Copy'}));
+const input = group.appendChild(new El('input', {type: 'file', name: 'Passport_Copy[]'}));
+input.files = [{type: 'application/pdf', size: 10}];
+const number = form.appendChild(new El('input', {name: 'passport_no'}));
+let answer, afterChange;
+const sandbox = { document, console, Event: function () {}, FormData: function () { this.append = () => {}; },
+  FileReader: function () { this.readAsDataURL = () => { this.result = 'data:application/pdf;base64,eA=='; this.onload(); }; },
+  fetch: (url) => url.includes('/health') ? Promise.resolve() : Promise.resolve({json: () => answer}) };
+vm.runInNewContext(SCRIPT, sandbox);
+function run(res, change) {
+  answer = res; afterChange = change; group.appendChild(input);
+  listeners.forEach(f => f({target: input}));
+  const before = (group.querySelector('.fajr-pp-note') || {}).textContent;
+  afterChange();
+  return new Promise(r => setTimeout(r, 20)).then(() => {
+    const n = form.querySelector('.fajr-pp-note'); return {before, text: n && n.textContent, color: n && n.style.color,
+      inPage: !!n && document.contains(n), number: number.value}; });
+}
+(async () => {
+  const out = [];
+  out.push(await run({status: 'ok', number: 'L898902C3'}, () => group.removeChild(input)));   // Fluent Forms يفصل حقل الملف
+  number.value = ''; form.querySelector('.fajr-pp-note').parentNode.removeChild(form.querySelector('.fajr-pp-note'));
+  out.push(await run({status: 'unreadable'}, () => group.removeChild(input)));
+  out.push(await run({status: 'ok', number: 'X1'}, () => {                               // استبدال المجموعة كلها
+    form.removeChild(group); group = form.appendChild(new El('div', {'class': 'ff-el-group', 'data-name': 'Passport_Copy'})); }));
+  console.log(JSON.stringify(out));
+})();
+"""
+
+
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
+class PassportNoteTests(unittest.TestCase):
+    """رسالة النجاح أو الفشل تظهر تحت حقل الجواز حتى لو استبدل Fluent Forms حقل الملف بعد رفعه"""
+
+    def test_note_survives_the_file_input_being_detached(self):
+        with open(SNIPPET, encoding="utf-8") as handle:
+            text = handle.read()
+        start = text.index("<script>\n(function(){\nvar C=")
+        script = text[start + len("<script>"):text.index("</script>", start)]
+        config = json.dumps({"ajax": "/wp-admin/admin-ajax.php", "nonce": "n", "ocr": "https://ocr.test", "field": "Passport_Copy"})
+        script = script.replace("<?php echo wp_json_encode($config); ?>", config)
+        self.assertNotIn("<?php", script)
+        result = subprocess.run(["node", "-e", "const SCRIPT = " + json.dumps(script) + ";\n" + PASSPORT_DOM],
+                                capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        filled, failed, regrouped = json.loads(result.stdout)
+        self.assertTrue(filled["before"].startswith("Reading your passport"))
+        self.assertTrue(filled["text"].startswith("✔ We filled 1 field(s)"), filled)
+        self.assertEqual((filled["color"], filled["inPage"], filled["number"]), ("#1e7d32", True, "L898902C3"))
+        self.assertTrue(failed["text"].startswith("We could not read the passport"), failed)
+        self.assertEqual((failed["color"], failed["inPage"]), ("#b32d2e", True))
+        self.assertTrue(regrouped["text"].startswith("✔ We filled 1 field(s)"), regrouped)
+        self.assertTrue(regrouped["inPage"])

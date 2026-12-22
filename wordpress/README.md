@@ -31,7 +31,7 @@ into the plugin (`wpcode-snippet.php` → `includes/registration.php`, `portal-s
   drafts and pre-releases, and sends nothing to GitHub. "View details" shows the release notes.
 - Build locally: `python tools/build_plugin.py` → `dist/fajr-portal.zip`.
 
-## Passport autofill (plugin 1.14.0)
+## Passport autofill (plugin 1.14.0, message fix 1.14.1)
 
 When a student uploads the passport copy (`Passport_Copy`) on the admission form or form 8, the page shrinks the image
 (max 1600 px; a PDF up to 8 MB is sent as is) and sends it through `admin-ajax.php` (`fajr_passport_read`, nonce, 10 per
@@ -42,6 +42,11 @@ fields are filled and highlighted for the student to check: `passport_no`, `pass
 digit). Fields the student already typed are never overwritten. If the passport cannot be read, nothing changes and the
 student types the details. The passport number and expiry the student confirms go to Odoo (`passport_no`,
 `passport_expiry_date`). The page wakes the free service when it opens (it sleeps after 15 minutes).
+
+Under the Passport Copy field the student sees "Reading your passport…", then a green "✔ We filled N field(s)…" or a red
+"We could not read…". Fluent Forms replaces the file input after its upload, so the script keeps the field's group from
+the moment the file is chosen (and finds it again by `data-name` if the group itself was replaced); before 1.14.1 the
+result message was written into the detached input's group and never appeared.
 
 ## Odoo sync (plugin 1.12.0)
 
