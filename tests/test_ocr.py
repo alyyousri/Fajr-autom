@@ -86,18 +86,23 @@ class OcrAppTests(unittest.TestCase):
 
     @unittest.skipUnless(importlib.util.find_spec("PIL"), "Pillow is not installed")
     def test_crop_then_full_then_upside_down(self):
+        import io
+        import worker
+        from PIL import Image
+        buffer = io.BytesIO()
+        Image.new("RGB", (100, 200)).save(buffer, "PNG")
         seen = []
-        with mock.patch.object(self.ocr, "_images", return_value=[__import__("PIL.Image").Image.new("RGB", (100, 200))]), \
-                mock.patch.object(self.ocr, "_lines", side_effect=lambda image: seen.append(image.size) or []):
-            self.assertIsNone(self.ocr.read_passport(b"x", "p.jpg"))
+        self.assertIsNone(worker.read(buffer.getvalue(), "p.png", lines_of=lambda image: seen.append(image.size) or []))
         self.assertEqual(seen, [(100, 100), (100, 200), (100, 200)])
 
     @unittest.skipUnless(importlib.util.find_spec("rapidocr_onnxruntime"), "rapidocr is not installed")
-    def test_real_read_of_a_phone_photo_of_the_icao_sample(self):
+    def test_real_read_of_a_phone_photo_of_the_icao_sample_in_its_own_process(self):
         with open(SAMPLE, "rb") as handle:
             found = self.ocr.read_passport(handle.read(), "passport.jpg")
         self.assertEqual((found["number"], found["birth_date"], found["expiry_date"], found["sex"]),
                          ("L898902C3", "1974-08-12", "2012-04-15", "Female"))
+        with self.assertRaises(RuntimeError):  # ملف بايظ: العملية بتفشل، والـ endpoint بيرجع unreadable
+            self.ocr.read_passport(b"not an image", "x.jpg")
 
 
 if __name__ == "__main__":
