@@ -48,6 +48,16 @@ class MrzTests(unittest.TestCase):
         self.assertIsNone(mrz.parse([L1, "L898902C36UTO7408123F1204159ZE184226B<<<<<10"]))   # الميلاد
         self.assertIsNone(mrz.parse(["some text", "PASSPORT", ""]))
 
+    def test_name_is_found_when_short_misread_or_out_of_order(self):
+        for l1 in ("P<UTOERIKSSON<<ANNA<MARIA", "P(UTOERIKSSON<<ANNA<MARIA<<<", "P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<"):
+            with self.subTest(l1=l1):
+                found = mrz.parse([l1, L2])
+                self.assertEqual((found["surname"], found["given_names"]), ("Eriksson", "Anna Maria"))
+        found = mrz.parse([L2, "some other text", L1])  # السطر التاني رجع الأول
+        self.assertEqual((found["surname"], found["given_names"]), ("Eriksson", "Anna Maria"))
+        self.assertEqual(mrz.find_name(["PASSPORT", "REPUBLIC<<OF"]), ("", ""))
+        self.assertEqual(mrz.find_name(["P<D<<MUSTERMANN<<ERIKA<<<<"]), ("Mustermann", "Erika"))  # ألمانيا: D<<
+
     def test_name_is_only_a_suggestion_and_can_be_missing(self):
         found = mrz.parse([L2])
         self.assertEqual((found["surname"], found["given_names"]), ("", ""))
@@ -94,6 +104,16 @@ class OcrAppTests(unittest.TestCase):
         seen = []
         self.assertIsNone(worker.read(buffer.getvalue(), "p.png", lines_of=lambda image: seen.append(image.size) or []))
         self.assertEqual(seen, [(100, 100), (100, 200), (100, 200)])
+
+    def test_name_missing_from_the_bottom_strip_is_read_from_the_whole_image(self):
+        import io
+        import worker
+        from PIL import Image
+        buffer = io.BytesIO()
+        Image.new("RGB", (100, 200)).save(buffer, "PNG")
+        answers = iter([[L2], ["PASSPORT", L1, L2]])  # الشريط التحتاني: السطر التاني بس، الصورة كلها: الاسم كمان
+        found = worker.read(buffer.getvalue(), "p.png", lines_of=lambda image: next(answers))
+        self.assertEqual((found["number"], found["surname"], found["given_names"]), ("L898902C3", "Eriksson", "Anna Maria"))
 
     @unittest.skipUnless(importlib.util.find_spec("rapidocr_onnxruntime"), "rapidocr is not installed")
     def test_real_read_of_a_phone_photo_of_the_icao_sample_in_its_own_process(self):

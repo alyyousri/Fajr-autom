@@ -62,10 +62,16 @@ def read(raw, name, lines_of=None):
         ocr = engine()
         lines_of = lambda image: [item[1] for item in (ocr(numpy.array(image))[0] or [])]
     for image in images(raw, name):
-        for attempt in attempts(image):
+        tries = attempts(image)
+        for index, attempt in enumerate(tries):
             found = mrz.parse(lines_of(attempt))
-            if found:
-                return found
+            if not found:
+                continue
+            if not found["surname"] and not found["given_names"] and index == 0:
+                # السطر التاني اتقرا من النص التحتاني بس الاسم لأ: قراءة واحدة كمان للصورة كلها عشان الاسم بس
+                surname, given = mrz.find_name(lines_of(tries[1]))
+                found.update({"surname": surname, "given_names": given})
+            return found
     return None
 
 
