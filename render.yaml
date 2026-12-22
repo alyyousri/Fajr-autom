@@ -35,3 +35,23 @@ services:
         sync: false
       - key: PORTAL_SECRET      # بوابة الطالب (فاضي = /portal/me بترجع 503)
         sync: false
+
+  # قراءة صورة جواز السفر للطالب الحضوري (تعبئة الفورم). منفصلة لأن القراءة محتاجة ~400 ميجا ذاكرة، ومجانية:
+  # الخطة المجانية بتنام بعد 15 دقيقة، وصفحة الفورم بتصحيها أول ما تفتح. rapidocr من غير dependencies بتاعته
+  # عشان مايجيبش opencv-python العادي (محتاج مكتبات شاشة)، و opencv-python-headless في requirements بداله.
+  - type: web
+    name: fajr-ocr
+    runtime: python
+    region: frankfurt
+    plan: free
+    rootDir: ocr
+    buildCommand: pip install -r requirements.txt && pip install --no-deps rapidocr_onnxruntime==1.2.3
+    startCommand: "gunicorn app:app --bind 0.0.0.0:$PORT --workers 1 --threads 2 --timeout 120"
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: PYTHONUNBUFFERED
+        value: "1"
+      - key: WEBHOOK_SECRET     # نفس قيمة WEBHOOK_SECRET في fajr-autom (ووردبريس بيبعته)
+        sync: false

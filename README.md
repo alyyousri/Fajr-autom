@@ -193,9 +193,22 @@ email (staff changed it), so it is **not** created again. Flags: `notify` (email
 
 A retry never creates a duplicate: the student is looked up by email first, then by name for `/webhook/odoo`.
 
+Birth dates: a date Odoo cannot use is left out and the student is still created (the team completes it later):
+an unreadable or impossible date, or one in the future (Odoo refuses those with "Birth Date can't be greater than
+current date"). Before 2026-12-21 both made Odoo reject the whole student.
+
 Before going live:
 - the sender domain of `info@fajr.com` must be verified in Brevo (SPF/DKIM);
 - if the Moodle web-service token or Brevo is restricted by IP, allow the server's IP.
+
+## Passport reading service (`ocr/`)
+
+A second, free Render service (`fajr-ocr` in `render.yaml`, plan free, root `ocr/`) reads the machine-readable zone of a
+passport photo or PDF with RapidOCR (ONNX, no system packages), checks the check digits and returns the passport number,
+birth date, expiry date, sex and the name as a suggestion (`POST /read` with `X-Webhook-Token` = the same
+`WEBHOOK_SECRET`; `GET /health`). It is separate because reading needs about 400 MB of memory. Images are read in memory
+only and never logged or stored. A value is returned only when its check digit is right; characters of the passport
+number are never guessed. Set `WEBHOOK_SECRET` on it and `FAJR_OCR_URL` in WordPress.
 
 ## Run locally
 ```bash

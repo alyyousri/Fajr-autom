@@ -1382,3 +1382,22 @@ class OdooBirthDateTests(unittest.TestCase):
         self.assertNotIn("birth_date", self.created_vals(""))
         self.assertNotIn("birth_date", self.created_vals("31/02/2005"))
         self.assertEqual(self.created_vals("25/12/2005")["birth_date"], "2005-12-25")
+
+    def test_birth_date_in_the_future_is_left_out_so_the_student_is_still_created(self):
+        # Odoo: "Birth Date can't be greater than current date!" كان بيرفض الطالب كله
+        future = (O.datetime.date.today() + O.datetime.timedelta(days=30)).isoformat()
+        with self.assertLogs("odoo_service", level="WARNING") as logs:
+            self.assertNotIn("birth_date", self.created_vals(future))
+        self.assertIn("in the future", "\n".join(logs.output))
+        self.assertEqual(self.created_vals(O.datetime.date.today().isoformat())["birth_date"], O.datetime.date.today().isoformat())
+
+
+class PassportFieldsTests(WebhookTestCase):
+    def test_confirmed_passport_number_and_expiry_reach_odoo(self):
+        self.send(study_mode="On-site", branch="DOK", passport_no="a12 345-67", passport_expiry="15/04/2031")
+        student = self.odoo.call_args[0][0]
+        self.assertEqual((student["passport_no"], student["passport_expiry"]), ("a12 345-67", "15/04/2031"))
+        models = mock.Mock()
+        vals = O._extra_student_vals(models, 1, student)
+        self.assertEqual((vals["passport_no"], vals["passport_expiry_date"]), ("A1234567", "2031-04-15"))
+        self.assertNotIn("passport_no", O._extra_student_vals(models, 1, {"passport_expiry": "2031-04-15"}))
