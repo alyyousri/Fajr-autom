@@ -398,3 +398,8 @@ class CameraButtonTests(unittest.TestCase):
                            " $GLOBALS['fajr_passport_on_page'] = true; ob_start(); fajr_camera_script(); out(ob_get_clean());")
         self.assertIn("document.body.appendChild(cam)", out[0])
         self.assertNotIn("group.appendChild(cam)", out[0])
+
+    def test_passport_and_personal_photo_have_camera_buttons(self):
+        out = self.run_php("$GLOBALS['fajr_passport_on_page'] = true; ob_start(); fajr_camera_script(); out(ob_get_clean());")
+        self.assertIn('"Passport_Copy":"environment"', out[0])
+        self.assertIn('"personal_photo":"user"', out[0])
