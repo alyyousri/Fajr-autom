@@ -155,7 +155,7 @@ service (`payments_service.py`) creates in Odoo, **as drafts for the accountant*
 - The WordPress order number is stored in `invoice_origin` (`WC-1234`, `FF-77`), so sending the same order again
   creates nothing new (and completes a missing payment).
 - Answers: `200 recorded/already_recorded`, `400` bad data, `422` cannot be recorded automatically (record by hand),
-  `502` Odoo unavailable (WordPress retries every 15 min, 5 times).
+  `502` Odoo unavailable (WordPress retries after 15 min, 30 min, 1, 2, 4 and 8 h: about 16 hours).
 - WordPress side: [`wordpress/payments-snippet.php`](wordpress/README.md#payments-snippet) (WooCommerce). Fluent Forms
   is not wired yet.
 - In Odoo the accountant reviews the draft invoice, **posts the invoice first, then the payment** (posting the payment

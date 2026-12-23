@@ -1401,3 +1401,35 @@ class PassportFieldsTests(WebhookTestCase):
         vals = O._extra_student_vals(models, 1, student)
         self.assertEqual((vals["passport_no"], vals["passport_expiry_date"]), ("A1234567", "2031-04-15"))
         self.assertNotIn("passport_no", O._extra_student_vals(models, 1, {"passport_expiry": "2031-04-15"}))
+
+
+class OdooNameConventionTests(unittest.TestCase):
+    def test_main_name_stays_in_english_and_arabic_goes_to_its_field(self):
+        models = mock.Mock()
+        models.execute_kw.side_effect = [65702, [{O.STUDENT_CODE_FIELD: "FM-1"}]]
+        with mock.patch.object(O, "find_student_by_email", return_value=None), \
+                mock.patch.object(O, "_get_connection", return_value=(1, models)), \
+                mock.patch.object(O, "_extra_student_vals", return_value={}):
+            O.create_odoo_student({"first_name": "Ahmed", "last_name": "Hassan", "arabic_name": "أحمد حسن",
+                                   "email": "a@x.com", "gender": "Male", "birth_date": "2001-01-01"})
+        vals = models.execute_kw.call_args_list[0][0][5][0]
+        self.assertEqual((vals["name"], vals["arabic_name"]), ("Ahmed Hassan", "أحمد حسن"))
+
+
+class ArabicNameFallbackTests(unittest.TestCase):
+    def vals(self, **form):
+        models = mock.Mock()
+        models.execute_kw.side_effect = [65703, [{O.STUDENT_CODE_FIELD: "FM-1"}]]
+        with mock.patch.object(O, "find_student_by_email", return_value=None), \
+                mock.patch.object(O, "_get_connection", return_value=(1, models)), \
+                mock.patch.object(O, "_extra_student_vals", return_value={}):
+            O.create_odoo_student(dict({"email": "a@x.com", "gender": "Male", "birth_date": "2001-01-01"}, **form))
+        return models.execute_kw.call_args_list[0][0][5][0]
+
+    def test_empty_arabic_name_is_written_from_the_english_name(self):
+        vals = self.vals(first_name="Abdul Rahman", last_name="Khan", arabic_name="")
+        self.assertEqual((vals["name"], vals["arabic_name"]), ("Abdul Rahman Khan", "عبد الرحمن خان"))
+
+    def test_typed_arabic_name_is_kept(self):
+        self.assertEqual(self.vals(first_name="Ali", last_name="Omar", arabic_name="علي عمر الفاروق")["arabic_name"],
+                         "علي عمر الفاروق")
