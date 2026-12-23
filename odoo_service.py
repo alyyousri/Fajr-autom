@@ -372,7 +372,9 @@ def create_odoo_student(form_data):
             )
             return {"success": False, "error": "gender missing or unrecognized"}
 
-        full_name = arabic_name or f"{first_name} {last_name}".strip()
+        # الاسم الأساسي في Odoo بالحروف الإنجليزية (زي اللي الموظفين بيسجلوه)، والعربي في حقله (arabic_name).
+        # قبل 2026-12-23 العربي كان بياخد مكان الاسم الأساسي لو الطالب كتبه
+        full_name = f"{first_name} {last_name}".strip() or arabic_name
 
         student_vals = {
             "first_name": first_name,

@@ -369,3 +369,20 @@ class PassportNoteTests(unittest.TestCase):
         self.assertEqual((failed["color"], failed["inPage"]), ("#b32d2e", True))
         self.assertTrue(regrouped["text"].startswith("✔ We filled 1 field(s)"), regrouped)
         self.assertTrue(regrouped["inPage"])
+
+
+@unittest.skipUnless(shutil.which("php"), "php is not installed")
+class ArabicNameTests(unittest.TestCase):
+    run_php = OdooSyncQueueTests.run_php
+
+    def test_arabic_letters_only(self):
+        out = self.run_php(
+            "out(array_map('fajr_is_arabic_name', array('أحمد حسن', 'عبد الله محمد-علي', 'Ahmed', 'أحمد Hassan', '', '123', '  ')));"
+            " $form = (object) array('id' => 5);"
+            " out($fajr_arabic_validate(array(), array('arabic_name' => 'Ahmed Hassan'), $form));"
+            " out($fajr_arabic_validate(array(), array('arabic_name' => 'أحمد حسن'), $form));"
+            " out($fajr_arabic_validate(array(), array('arabic_name' => 'Ahmed'), (object) array('id' => 4)));")
+        self.assertEqual(out[0], [True, True, False, False, False, False, False])
+        self.assertIn("Arabic letters", out[1]["arabic_name"]["fajr_arabic"])
+        self.assertEqual(out[2], [])
+        self.assertEqual(out[3], [])  # فورم تاني: مالناش دعوة

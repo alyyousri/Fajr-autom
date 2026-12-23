@@ -624,6 +624,81 @@ document.addEventListener('change',function(ev){
 add_action('wp_footer', 'fajr_passport_script', 30);
 
 /* =====================================================================
+ * فورم القبول وفورم 8 (2026-12-23):
+ *  - الاسم بالعربي (arabic_name): لو اتكتب لازم يكون بحروف عربية.
+ *  - زرار "Take a photo" جنب رفع صورة الجواز: بيفتح الكاميرا على طول، والاختيار من المعرض فاضل زي ما هو.
+ *    الصورة بتتحط في خانة الرفع نفسها (Fluent Forms بيرفعها، وتعبئة البيانات من الجواز بتشتغل عادي).
+ * ===================================================================== */
+if (!defined('FAJR_CAMERA_FIELDS')) {
+    define('FAJR_CAMERA_FIELDS', 'Passport_Copy:environment'); // خانة:كاميرا (environment = الخلفية، user = الأمامية)
+}
+
+/** هل النص فيه حروف عربية بس (ومسافات)؟ */
+function fajr_is_arabic_name($value) {
+    $value = trim((string) $value);
+    return $value !== '' && (bool) preg_match('/^[\x{0600}-\x{06FF}\x{0750}-\x{077F}\x{08A0}-\x{08FF}\s\.\-]+$/u', $value)
+        && (bool) preg_match('/[\x{0621}-\x{064A}]/u', $value);
+}
+
+$fajr_arabic_validate = function ($errors, $formData = array(), $form = null, $fields = array()) {
+    $id = is_object($form) && isset($form->id) ? (int) $form->id : (int) $form;
+    if (!in_array($id, array_merge(fajr_admission_form_ids(), fajr_entry_form_ids()), true)) {
+        return $errors;
+    }
+    $value = isset($formData['arabic_name']) && is_scalar($formData['arabic_name']) ? trim((string) $formData['arabic_name']) : '';
+    if ($value !== '' && !fajr_is_arabic_name($value)) {
+        $errors = is_array($errors) ? $errors : array();
+        $errors['arabic_name'] = array('fajr_arabic' => 'Please write your full name in Arabic letters (مثال: محمد أحمد).');
+    }
+    return $errors;
+};
+add_filter('fluentform/validation_errors', $fajr_arabic_validate, 13, 4);
+add_filter('fluentform_validation_errors', $fajr_arabic_validate, 13, 4);
+
+function fajr_camera_script() {
+    if (empty($GLOBALS['fajr_passport_on_page'])) {
+        return;
+    }
+    $fields = array();
+    foreach (array_filter(array_map('trim', explode(',', (string) FAJR_CAMERA_FIELDS))) as $pair) {
+        list($field, $facing) = array_pad(array_map('trim', explode(':', $pair, 2)), 2, 'environment');
+        if (preg_match('/^[A-Za-z0-9_\-]+$/', $field)) {
+            $fields[$field] = $facing === 'user' ? 'user' : 'environment';
+        }
+    }
+    if (!$fields) {
+        return;
+    }
+    ?>
+<script>
+(function(){
+var F=<?php echo wp_json_encode($fields); ?>;
+function base(n){return (n||'').replace('[]','');}
+function add(input){
+ var field=base(input.name);if(!F[field]||input.dataset.fajrCam)return;input.dataset.fajrCam='1';
+ var group=input.closest('.ff-el-group')||input.parentNode;if(group.querySelector('.fajr-cam-btn'))return;
+ var btn=document.createElement('button');btn.type='button';btn.className='fajr-cam-btn';btn.textContent='📷 Take a photo';
+ btn.style.cssText='margin:8px 0 4px;padding:8px 14px;border:1px solid #16213e;border-radius:6px;background:#fff;color:#16213e;font-size:15px;cursor:pointer';
+ var cam=document.createElement('input');cam.type='file';cam.accept='image/*';cam.setAttribute('capture',F[field]);cam.style.display='none';
+ btn.addEventListener('click',function(){cam.value='';cam.click();});
+ cam.addEventListener('change',function(){
+  if(!cam.files||!cam.files[0])return;
+  var target=(group.querySelector('input[type=file][name="'+field+'"],input[type=file][name="'+field+'[]"]'))||input;
+  try{var dt=new DataTransfer();dt.items.add(cam.files[0]);target.files=dt.files;}catch(e){return;}
+  target.dispatchEvent(new Event('change',{bubbles:true}));
+ });
+ var anchor=group.querySelector('.ff_file_upload_holder,.ff-el-input--content')||input;
+ anchor.parentNode.insertBefore(btn,anchor.nextSibling);group.appendChild(cam);
+}
+function scan(){var list=document.querySelectorAll('input[type=file]');for(var i=0;i<list.length;i++){add(list[i]);}}
+scan();new MutationObserver(scan).observe(document.body,{childList:true,subtree:true});
+})();
+</script>
+    <?php
+}
+add_action('wp_footer', 'fajr_camera_script', 31);
+
+/* =====================================================================
  * Odoo sync: طابور إعادة إنشاء الطالب في Odoo (2026-12-21)
  * لو Odoo فشل وقت التسجيل (بطيء/واقع، أو رفض البيانات) الطالب بيتحط هنا، وكرون ووردبريس بيبعت بيانات الفورم
  * لـ /webhook/odoo لحد ما Odoo يعمله، والخدمة بتبعت للطالب كوده بالإيميل. محفوظ في option فبيفضل بعد أي restart.
