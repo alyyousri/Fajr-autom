@@ -510,6 +510,36 @@ def _attach_files(models, uid, student_id, attachments):
             logger.warning("Odoo: attachment not saved on student %s (%s)", student_id, type(exc).__name__)
     if attachments:
         logger.info("Odoo: %d attachment(s) saved on student %s", len(attachments), student_id)
+    _fill_photo_fields(models, uid, student_id, attachments)
+
+
+_PROFILE_IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".gif")  # Odoo بيقبل دول في خانة الصورة (PDF و HEIC لأ)
+
+
+def student_photo_fields(attachments):
+    """
+    المرفقات -> خانات ملف الطالب (2026-12-23): الصورة الشخصية = صورة الطالب (image_1920)، وصورة الجواز = خانة
+    Passport Attachment. المرفقات نفسها بتفضل زي ما هي.
+    """
+    vals = {}
+    for item in attachments or []:
+        name = str(item.get("name") or "").lower()
+        if "passport" in name and "passport_attachment" not in vals:
+            vals["passport_attachment"] = item["data"]
+        elif "photo" in name and name.endswith(_PROFILE_IMAGE_EXTS) and "image_1920" not in vals:
+            vals["image_1920"] = item["data"]
+    return vals
+
+
+def _fill_photo_fields(models, uid, student_id, attachments):
+    vals = student_photo_fields(attachments)
+    if not vals:
+        return
+    try:
+        models.execute_kw(ODOO_DB, uid, ODOO_PASSWORD, "op.student", "write", [[student_id], vals])
+        logger.info("Odoo: %s set on student %s", " and ".join(sorted(vals)), student_id)
+    except Exception as exc:  # صورة مش مقبولة في خانة الصورة مثلا: المرفقات اتحفظت، فمانوقفش حاجة
+        logger.warning("Odoo: photo fields not set on student %s (%s)", student_id, type(exc).__name__)
 
 
 # ===== بوابة الطالب (قراءة فقط) =====

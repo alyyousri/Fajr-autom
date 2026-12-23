@@ -1433,3 +1433,23 @@ class ArabicNameFallbackTests(unittest.TestCase):
     def test_typed_arabic_name_is_kept(self):
         self.assertEqual(self.vals(first_name="Ali", last_name="Omar", arabic_name="علي عمر الفاروق")["arabic_name"],
                          "علي عمر الفاروق")
+
+
+class StudentPhotoFieldsTests(unittest.TestCase):
+    def test_photo_becomes_the_student_image_and_passport_goes_to_its_field(self):
+        files = [{"name": "Personal photo.jpg", "data": "UEhPVE8="}, {"name": "Passport copy.pdf", "data": "UERG"}]
+        self.assertEqual(O.student_photo_fields(files), {"image_1920": "UEhPVE8=", "passport_attachment": "UERG"})
+        # صورة شخصية PDF أو HEIC مابتتحطش في خانة الصورة (Odoo بيرفضها)، وتفضل مرفق بس
+        self.assertEqual(O.student_photo_fields([{"name": "Personal photo.pdf", "data": "x"}]), {})
+        self.assertEqual(O.student_photo_fields([]), {})
+
+    def test_written_after_the_attachments_and_a_failure_does_not_stop_anything(self):
+        models = mock.Mock()
+        files = [{"name": "Personal photo.png", "data": "UA=="}, {"name": "Passport copy.jpg", "data": "UQ=="}]
+        O._attach_files(models, 1, 77, files)
+        last = models.execute_kw.call_args_list[-1][0]
+        self.assertEqual(last[3:6], ("op.student", "write", [[77], {"image_1920": "UA==", "passport_attachment": "UQ=="}]))
+        self.assertEqual(sum(1 for call in models.execute_kw.call_args_list if call[0][4] == "create"), 2)
+        models.execute_kw.side_effect = [1, 2, Exception("bad image")]
+        with self.assertLogs("odoo_service", level="WARNING"):
+            O._attach_files(models, 1, 78, files)

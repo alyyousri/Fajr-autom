@@ -105,6 +105,7 @@ class OcrAppTests(unittest.TestCase):
         self.assertIsNone(worker.read(buffer.getvalue(), "p.png", lines_of=lambda image: seen.append(image.size) or []))
         self.assertEqual(seen, [(100, 100), (100, 200), (100, 200)])
 
+    @unittest.skipUnless(importlib.util.find_spec("PIL"), "Pillow is not installed")
     def test_name_missing_from_the_bottom_strip_is_read_from_the_whole_image(self):
         import io
         import worker
