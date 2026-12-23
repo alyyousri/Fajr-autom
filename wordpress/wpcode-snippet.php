@@ -688,7 +688,10 @@ function add(input){
   target.dispatchEvent(new Event('change',{bubbles:true}));
  });
  var anchor=group.querySelector('.ff_file_upload_holder,.ff-el-input--content')||input;
- anchor.parentNode.insertBefore(btn,anchor.nextSibling);group.appendChild(cam);
+ anchor.parentNode.insertBefore(btn,anchor.nextSibling);
+ // خانة الكاميرا المخفية برّه الفورم: Fluent Forms بيجهّز كل input[type=file] جوه الفورم كخانة رفع بتاعته، ولو
+ // لقى واحدة مالهاش إعدادات بيقع (max_file_count) ويوقف باقي الفورم كله، زي إظهار خانات On-site (1.15.1)
+ document.body.appendChild(cam);
 }
 function scan(){var list=document.querySelectorAll('input[type=file]');for(var i=0;i<list.length;i++){add(list[i]);}}
 scan();new MutationObserver(scan).observe(document.body,{childList:true,subtree:true});
