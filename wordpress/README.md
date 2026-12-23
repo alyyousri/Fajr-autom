@@ -136,7 +136,9 @@ Admission form (id 5) fields used: Study Mode `input_radio_1` (Online / On-site)
   `NCR=1,HAY8=248,DOK=189,MAD=190`); the code follows the branch. Registering from home country (no branch shown):
   Nasr City. Category and price list stay empty for the staff. Welcome email with the code; no Moodle account.
 - Saved on the student: nationality (Online too), address with country Egypt, and the photo and passport copy as
-  **attachments** (read from the uploads folder on the server, 8 MB max each, `FAJR_ATTACHMENT_FIELDS`).
+  **attachments** (read from the uploads folder on the server, 8 MB max each, `FAJR_ATTACHMENT_FIELDS`). Since
+  2026-12-23 the personal photo also becomes the student's image in Odoo (JPG, PNG or GIF) and the passport copy fills
+  the student's **Passport Attachment** field.
 - On-site without a valid branch (and not from abroad) is skipped and logged, handled by hand as before.
 
 ## Fields sent

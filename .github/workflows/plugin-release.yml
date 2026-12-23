@@ -6,9 +6,15 @@ on:
   push:
     branches: [main]
     paths:
+      # أي تغيير في الكود أو الاختبارات: الاختبارات بتشتغل كل مرة، والإصدار بيتنشر بس لو رقم Version اتغير
+      # (قبل كده اختبار وقع في PR بيلمس ocr/ بس ماحدش لاحظه لحد ما PR تاني لمس wordpress/، 2026-12-23)
       - "wordpress/**"
       - "tools/build_plugin.py"
       - ".github/workflows/plugin-release.yml"
+      - "*.py"
+      - "ocr/**"
+      - "tests/**"
+      - "requirements.txt"
   workflow_dispatch:
 
 permissions:
