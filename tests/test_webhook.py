@@ -1414,3 +1414,22 @@ class OdooNameConventionTests(unittest.TestCase):
                                    "email": "a@x.com", "gender": "Male", "birth_date": "2001-01-01"})
         vals = models.execute_kw.call_args_list[0][0][5][0]
         self.assertEqual((vals["name"], vals["arabic_name"]), ("Ahmed Hassan", "أحمد حسن"))
+
+
+class ArabicNameFallbackTests(unittest.TestCase):
+    def vals(self, **form):
+        models = mock.Mock()
+        models.execute_kw.side_effect = [65703, [{O.STUDENT_CODE_FIELD: "FM-1"}]]
+        with mock.patch.object(O, "find_student_by_email", return_value=None), \
+                mock.patch.object(O, "_get_connection", return_value=(1, models)), \
+                mock.patch.object(O, "_extra_student_vals", return_value={}):
+            O.create_odoo_student(dict({"email": "a@x.com", "gender": "Male", "birth_date": "2001-01-01"}, **form))
+        return models.execute_kw.call_args_list[0][0][5][0]
+
+    def test_empty_arabic_name_is_written_from_the_english_name(self):
+        vals = self.vals(first_name="Abdul Rahman", last_name="Khan", arabic_name="")
+        self.assertEqual((vals["name"], vals["arabic_name"]), ("Abdul Rahman Khan", "عبد الرحمن خان"))
+
+    def test_typed_arabic_name_is_kept(self):
+        self.assertEqual(self.vals(first_name="Ali", last_name="Omar", arabic_name="علي عمر الفاروق")["arabic_name"],
+                         "علي عمر الفاروق")

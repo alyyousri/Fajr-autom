@@ -12,6 +12,8 @@ import xmlrpc.client
 
 from dotenv import load_dotenv
 
+import arabic_names
+
 # تحميل المتغيرات من ملف .env
 load_dotenv()
 
@@ -375,6 +377,9 @@ def create_odoo_student(form_data):
         # الاسم الأساسي في Odoo بالحروف الإنجليزية (زي اللي الموظفين بيسجلوه)، والعربي في حقله (arabic_name).
         # قبل 2026-12-23 العربي كان بياخد مكان الاسم الأساسي لو الطالب كتبه
         full_name = f"{first_name} {last_name}".strip() or arabic_name
+        # الاسم العربي: اللي الطالب كتبه، وإلا بيتكتب تلقائي من الإنجليزي (الطالب ممكن مايكونش عنده كيبورد عربي)
+        if not arabic_name and full_name:
+            arabic_name = arabic_names.to_arabic(first_name, last_name)
 
         student_vals = {
             "first_name": first_name,
