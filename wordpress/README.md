@@ -31,6 +31,13 @@ into the plugin (`wpcode-snippet.php` → `includes/registration.php`, `portal-s
   drafts and pre-releases, and sends nothing to GitHub. "View details" shows the release notes.
 - Build locally: `python tools/build_plugin.py` → `dist/fajr-portal.zip`.
 
+## Payment retries cover a night (plugin 1.15.0)
+
+When Odoo cannot be reached while a payment is recorded (the Odoo server stops for hours at night), the plugin retries
+after 15 min, 30 min, 1 h, 2 h, 4 h and 8 h (`FAJR_PAYMENTS_MAX_TRIES`, default 7: about 16 hours) before marking the
+payment or order "record by hand". Each retry is noted on the WooCommerce order or in the Fluent Forms entry log.
+A retry never records a payment twice.
+
 ## Passport autofill (plugin 1.14.0, message fix 1.14.1)
 
 When a student uploads the passport copy (`Passport_Copy`) on the admission form or form 8, the page shrinks the image
@@ -178,8 +185,8 @@ the entry's logs (*Recorded in Odoo* / *NOT recorded in Odoo: record this paymen
 3. Each book's **SKU** in WooCommerce must equal its code (*Internal Reference*) in Odoo.
 
 After a Stripe payment the order gets a note: *Recorded in Odoo as a draft (invoice …, payment …)*, or
-*NOT recorded in Odoo (reason): record this payment by hand*. If the service does not answer, it retries every
-15 minutes, 5 times. Only payment methods whose ID starts with `stripe` are sent.
+*NOT recorded in Odoo (reason): record this payment by hand*. If the service does not answer, it retries after
+15 min, 30 min, 1 h, 2 h, 4 h and 8 h (plugin 1.15.0; before: every 15 minutes, 5 times). Only payment methods whose ID starts with `stripe` are sent.
 
 ## WordPress accounts and the student code
 

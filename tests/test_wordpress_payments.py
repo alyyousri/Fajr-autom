@@ -37,6 +37,7 @@ function wp_remote_retrieve_body($r) { return $r['body']; }
 function wp_schedule_single_event($t, $hook, $args) { $GLOBALS['events'][] = array($hook, $args); }
 function do_action($hook, $log) { $GLOBALS['logs'][] = array($hook, $log['status'], $log['title']); }
 define('MINUTE_IN_SECONDS', 60);
+if (!defined('HOUR_IN_SECONDS')) { define('HOUR_IN_SECONDS', 3600); }
 define('FAJR_WEBHOOK_SECRET', 's3cret');
 class FakeWpdb {
     public $prefix = 'wp_'; public $sub;
@@ -112,6 +113,21 @@ class FluentFormsPaymentTests(unittest.TestCase):
         self.assertEqual(out["events"], [["fajr_ff_pay_retry", [812]]])
         self.assertNotIn("fajr_ff_odoo_812", out["options"])
         self.assertEqual(out["options"]["fajr_ff_odoo_tries_812"], 1)
+
+    def test_retries_spread_over_a_whole_night_then_manual(self):
+        # Odoo بيقف بالليل ساعات: 15 د، 30 د، 1، 2، 4، 8 ساعات (~16 ساعة) قبل "تسجيل يدوي"
+        out = self.run_php("$GLOBALS['reply'] = array('code' => 503, 'body' => '{}');"
+                           "for ($i = 0; $i < 7; $i++) { fajr_ff_send_payment(812); }"
+                           "$GLOBALS['options']['delays'] = array_map('fajr_pay_retry_delay', range(1, 7));")
+        delays = out["options"]["delays"]
+        self.assertEqual(delays, [900, 1800, 3600, 7200, 14400, 28800, 28800])
+        self.assertEqual(round(sum(delays[:6]) / 3600, 2), 15.75)
+        self.assertEqual(len(out["events"]), 6)
+        self.assertEqual(out["options"]["fajr_ff_odoo_812"], "manual")
+        self.assertEqual(out["options"]["fajr_ff_odoo_tries_812"], 7)
+        titles = [log[1:] for log in out["logs"] if log[0] == "fluentform/log_data"]
+        self.assertEqual(titles, [["info", "Odoo not reached"]] * 6 + [["failed", "NOT recorded in Odoo"]])
+        self.assertEqual(round(sum(delays[:6]) / 3600, 2), 15.75)
 
     def test_without_separate_amounts_the_total_is_the_credit(self):
         out = self.run_php("$GLOBALS['wpdb']->sub->response = json_encode(array('student_code' => 'C-1'));"

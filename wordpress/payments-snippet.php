@@ -24,7 +24,18 @@ if (!defined('FAJR_WEBHOOK_SECRET')) {
     define('FAJR_WEBHOOK_SECRET', ''); // الأفضل يتعرف في wp-config.php
 }
 if (!defined('FAJR_PAYMENTS_MAX_TRIES')) {
-    define('FAJR_PAYMENTS_MAX_TRIES', 5);
+    // Odoo بيقف بالليل ساعات (سيرفر الشركة المتعاونة، 2026-12-23)، فالمحاولات بتتباعد لحد ما تغطي الليل كله:
+    // بعد 15 دقيقة، 30 دقيقة، ساعة، ساعتين، 4، 8 = حوالي 16 ساعة قبل ما الدفعة تتعلّم "تسجيل يدوي"
+    define('FAJR_PAYMENTS_MAX_TRIES', 7);
+}
+
+/** الانتظار قبل المحاولة رقم $tries+1 (بالثواني): 15 دقيقة وبيتضاعف لحد 8 ساعات */
+function fajr_pay_retry_delay($tries) {
+    return (int) min(8 * HOUR_IN_SECONDS, 15 * MINUTE_IN_SECONDS * pow(2, max(0, (int) $tries - 1)));
+}
+
+function fajr_pay_retry_label($seconds) {
+    return $seconds >= HOUR_IN_SECONDS ? round($seconds / HOUR_IN_SECONDS) . ' h' : round($seconds / MINUTE_IN_SECONDS) . ' min';
 }
 
 if (!defined('FAJR_STUDENT_CODE_META')) {
@@ -159,8 +170,9 @@ function fajr_pay_send_order($order_id) {
     $tries = (int) $order->get_meta('_fajr_odoo_tries') + 1;
     $order->update_meta_data('_fajr_odoo_tries', $tries);
     if ($tries < FAJR_PAYMENTS_MAX_TRIES) {
-        wp_schedule_single_event(time() + 15 * MINUTE_IN_SECONDS, 'fajr_pay_retry', array($order_id));
-        $order->add_order_note('Odoo not reached (HTTP ' . $code . '), retry ' . $tries . '/' . FAJR_PAYMENTS_MAX_TRIES . ' in 15 min.');
+        $delay = fajr_pay_retry_delay($tries);
+        wp_schedule_single_event(time() + $delay, 'fajr_pay_retry', array($order_id));
+        $order->add_order_note('Odoo not reached (HTTP ' . $code . '), retry ' . $tries . '/' . FAJR_PAYMENTS_MAX_TRIES . ' in ' . fajr_pay_retry_label($delay) . '.');
     } else {
         $order->update_meta_data('_fajr_odoo_status', 'manual');
         $order->add_order_note('NOT recorded in Odoo after ' . $tries . ' tries (HTTP ' . $code . '): record this payment by hand.');
@@ -366,8 +378,9 @@ function fajr_ff_send_payment($submission_id) {
     $tries = (int) get_option($tries_key) + 1;
     update_option($tries_key, $tries, false);
     if ($tries < FAJR_PAYMENTS_MAX_TRIES) {
-        wp_schedule_single_event(time() + 15 * MINUTE_IN_SECONDS, 'fajr_ff_pay_retry', array($submission_id));
-        fajr_ff_entry_log($submission, 'info', 'Odoo not reached', 'HTTP ' . $code . ', retry ' . $tries . '/' . FAJR_PAYMENTS_MAX_TRIES . ' in 15 min.');
+        $delay = fajr_pay_retry_delay($tries);
+        wp_schedule_single_event(time() + $delay, 'fajr_ff_pay_retry', array($submission_id));
+        fajr_ff_entry_log($submission, 'info', 'Odoo not reached', 'HTTP ' . $code . ', retry ' . $tries . '/' . FAJR_PAYMENTS_MAX_TRIES . ' in ' . fajr_pay_retry_label($delay) . '.');
     } else {
         update_option($state_key, 'manual', false);
         fajr_ff_entry_log($submission, 'failed', 'NOT recorded in Odoo', 'After ' . $tries . ' tries (HTTP ' . $code . '): record this payment by hand.');
