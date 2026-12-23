@@ -386,3 +386,15 @@ class ArabicNameTests(unittest.TestCase):
         self.assertIn("Arabic letters", out[1]["arabic_name"]["fajr_arabic"])
         self.assertEqual(out[2], [])
         self.assertEqual(out[3], [])  # فورم تاني: مالناش دعوة
+
+
+@unittest.skipUnless(shutil.which("php"), "php is not installed")
+class CameraButtonTests(unittest.TestCase):
+    run_php = OdooSyncQueueTests.run_php
+
+    def test_hidden_camera_input_is_outside_the_form(self):
+        # جوه الفورم Fluent Forms كان بيقع (max_file_count) ويوقف إظهار خانات On-site (1.15.0)
+        out = self.run_php("function admin_url($p = '') { return $p; } function wp_create_nonce($a) { return 'n'; }"
+                           " $GLOBALS['fajr_passport_on_page'] = true; ob_start(); fajr_camera_script(); out(ob_get_clean());")
+        self.assertIn("document.body.appendChild(cam)", out[0])
+        self.assertNotIn("group.appendChild(cam)", out[0])
