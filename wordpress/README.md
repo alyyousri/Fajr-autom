@@ -38,8 +38,8 @@ into the plugin (`wpcode-snippet.php` → `includes/registration.php`, `portal-s
   writes it from the English name (`arabic_names.py`: common names such as Muhammad, Fatima, Abdul Rahman from a
   dictionary, other names by sound; the staff can correct it in Odoo). It is saved in the student's Arabic name field;
   the main Odoo name stays the English first and last name, as the staff write it (before, the Arabic name replaced it).
-- **"📷 Take a photo"** next to the passport upload (`FAJR_CAMERA_FIELDS`, default `Passport_Copy:environment`; add
-  `personal_photo:user` for the front camera): opens the phone camera directly, while the upload button still offers
+- **"📷 Take a photo"** next to the passport upload (back camera) and the personal photo (front camera, plugin 1.15.2)
+  (`FAJR_CAMERA_FIELDS`, default `Passport_Copy:environment,personal_photo:user`; `''` turns the buttons off): opens the phone camera directly, while the upload button still offers
   the gallery and files. The photo goes into the same upload field, so Fluent Forms uploads it and the passport
   autofill runs as usual.
 
