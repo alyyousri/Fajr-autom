@@ -702,6 +702,72 @@ scan();new MutationObserver(scan).observe(document.body,{childList:true,subtree:
 add_action('wp_footer', 'fajr_camera_script', 31);
 
 /* =====================================================================
+ * تصغير الصور قبل رفعها (1.15.3، 2026-12-26)
+ * يرفض خادم الموقع أي ملف أكبر من حد PHP للرفع (2 ميجا وقت كتابة هذا)، مع أن حد خانات Fluent Forms 10 ميجا،
+ * فيصل الملف فارغاً وتظهر رسالة مضللة: "The personal_photo field is required". وصور كاميرا الهاتف 3 ميجا أو أكثر.
+ * لذلك تُصغَّر الصورة في المتصفح قبل أن يرفعها Fluent Forms (أطول ضلع 2000 بكسل، JPEG)، حتى تصير دون الحد.
+ * الحد يُقرأ من wp_max_upload_size()، فإن رُفع حد الخادم لاحقاً لم تُصغَّر إلا الصور التي تتجاوزه.
+ * الملف الذي لا يمكن تصغيره (PDF كبير، أو صورة لا يفتحها المتصفح مثل HEIC) يُرفض برسالة واضحة بحجمه وبالحد.
+ * ===================================================================== */
+if (!defined('FAJR_SHRINK_FIELDS')) {
+    define('FAJR_SHRINK_FIELDS', 'personal_photo,Passport_Copy');
+}
+
+function fajr_shrink_script() {
+    if (empty($GLOBALS['fajr_passport_on_page'])) {
+        return;
+    }
+    $fields = array_values(array_filter(array_map('trim', explode(',', (string) FAJR_SHRINK_FIELDS)), function ($field) {
+        return (bool) preg_match('/^[A-Za-z0-9_\-]+$/', $field);
+    }));
+    if (!$fields) {
+        return;
+    }
+    $limit = (int) wp_max_upload_size();
+    $config = array('fields' => $fields, 'limit' => $limit > 0 ? $limit : 2 * 1024 * 1024);
+    ?>
+<script>
+(function(){
+var C=<?php echo wp_json_encode($config); ?>,target=Math.floor(C.limit*0.9),passing=false;
+function mb(n){return (n/1048576).toFixed(1)+' MB';}
+function say(input,text){var box=input.closest('.ff-el-group')||input.parentNode,n=box.querySelector('.fajr-size-note');
+ if(!text){if(n)n.remove();return;}
+ if(!n){n=document.createElement('div');n.className='fajr-size-note';n.style.cssText='margin-top:6px;font-size:14px;color:#b32d2e';box.appendChild(n);}
+ n.textContent=text;}
+function draw(img,side,quality,done){
+ var s=Math.min(1,side/Math.max(img.width,img.height)),c=document.createElement('canvas');
+ c.width=Math.max(1,Math.round(img.width*s));c.height=Math.max(1,Math.round(img.height*s));
+ var x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(img,0,0,c.width,c.height);
+ c.toBlob(function(b){done(b);},'image/jpeg',quality);}
+function shrink(file,done){
+ var img=new Image(),url=URL.createObjectURL(file),steps=[[2000,0.85],[1600,0.8],[1280,0.75]];
+ img.onload=function(){var i=0;(function next(){draw(img,steps[i][0],steps[i][1],function(b){
+   if(b&&b.size<=target){URL.revokeObjectURL(url);return done(b);}
+   if(++i<steps.length)return next();URL.revokeObjectURL(url);done(null);});})();};
+ img.onerror=function(){URL.revokeObjectURL(url);done(null);};img.src=url;}
+function pass(input,file){try{var dt=new DataTransfer();dt.items.add(file);input.files=dt.files;}catch(e){return false;}
+ passing=true;try{input.dispatchEvent(new Event('change',{bubbles:true}));}finally{passing=false;}return true;}
+// على window وفي مرحلة الالتقاط: يسبق Fluent Forms وقارئ الجواز، فيصلهما الملف المصغَّر وحده
+window.addEventListener('change',function(ev){
+ var input=ev.target;if(passing||!input||input.type!=='file'||!input.files||!input.files[0])return;
+ if(C.fields.indexOf((input.name||'').replace('[]',''))<0)return;
+ var file=input.files[0];say(input,'');if(file.size<=C.limit)return;
+ ev.stopImmediatePropagation();
+ var tooBig='This file is '+mb(file.size)+'; the largest file we can receive is '+mb(C.limit)+'. Please choose a smaller file or take a photo with the button.';
+ if(!/^image\//.test(file.type)||/gif$/.test(file.type)){input.value='';say(input,tooBig);return;}
+ shrink(file,function(blob){
+  if(!blob){input.value='';say(input,tooBig);return;}
+  var name=(file.name||'photo').replace(/\.[^.]*$/,'')+'.jpg';
+  if(!pass(input,new File([blob],name,{type:'image/jpeg',lastModified:Date.now()}))){input.value='';say(input,tooBig);}
+ });
+},true);
+})();
+</script>
+    <?php
+}
+add_action('wp_footer', 'fajr_shrink_script', 29);
+
+/* =====================================================================
  * Odoo sync: طابور إعادة إنشاء الطالب في Odoo (2026-12-21)
  * لو Odoo فشل وقت التسجيل (بطيء/واقع، أو رفض البيانات) الطالب بيتحط هنا، وكرون ووردبريس بيبعت بيانات الفورم
  * لـ /webhook/odoo لحد ما Odoo يعمله، والخدمة بتبعت للطالب كوده بالإيميل. محفوظ في option فبيفضل بعد أي restart.

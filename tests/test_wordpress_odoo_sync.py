@@ -403,3 +403,75 @@ class CameraButtonTests(unittest.TestCase):
         out = self.run_php("$GLOBALS['fajr_passport_on_page'] = true; ob_start(); fajr_camera_script(); out(ob_get_clean());")
         self.assertIn('"Passport_Copy":"environment"', out[0])
         self.assertIn('"personal_photo":"user"', out[0])
+
+
+SHRINK_PAGE = r"""
+const { chromium } = require('playwright');
+(async () => {
+  const b = await chromium.launch(); const p = await b.newPage();
+  await p.setContent('<form><div class="ff-el-group"><input type="file" name="personal_photo[]"></div>'
+    + '<div class="ff-el-group"><input type="file" name="other"></div></form>');
+  await p.evaluate(() => { window.got = []; document.querySelectorAll('input[type=file]').forEach(i =>
+    i.addEventListener('change', () => window.got.push([i.name, i.files[0] ? i.files[0].type : '', i.files[0] ? i.files[0].size : 0]))); });
+  await p.addScriptTag({content: SCRIPT});
+  const run = (name, make) => p.evaluate(async ([name, make]) => {
+    window.got = []; const input = document.querySelector('[name="' + name + '"]');
+    const file = await (new Function('return (' + make + ')()'))();
+    const dt = new DataTransfer(); dt.items.add(file); input.files = dt.files;
+    input.dispatchEvent(new Event('change', {bubbles: true}));
+    await new Promise(r => setTimeout(r, 3000));
+    const note = input.closest('.ff-el-group').querySelector('.fajr-size-note');
+    return {got: window.got, note: note ? note.textContent : '', left: input.files.length, size: file.size};
+  }, [name, make.toString()]);
+  const noise = async () => { const c = document.createElement('canvas'); c.width = c.height = 2600;
+    const x = c.getContext('2d'), d = x.createImageData(2600, 2600);
+    for (let i = 0; i < d.data.length; i++) d.data[i] = (i % 4 === 3) ? 255 : Math.random() * 255;
+    x.putImageData(d, 0, 0); const blob = await new Promise(r => c.toBlob(r, 'image/png'));
+    return new File([blob], 'camera.png', {type: 'image/png'}); };
+  const out = {
+    big: await run('personal_photo[]', noise),
+    pdf: await run('personal_photo[]', async () => new File([new Uint8Array(3 * 1048576)], 'scan.pdf', {type: 'application/pdf'})),
+    small: await run('personal_photo[]', async () => new File([new Uint8Array(1000)], 'small.jpg', {type: 'image/jpeg'})),
+    other: await run('other', noise),
+  };
+  console.log(JSON.stringify(out)); await b.close();
+})();
+"""
+
+
+def _has_playwright():
+    if not shutil.which("node"):
+        return False
+    return subprocess.run(["node", "-e", "require('playwright')"], capture_output=True).returncode == 0
+
+
+@unittest.skipUnless(_has_playwright(), "node with playwright is not installed")
+class ShrinkUploadTests(unittest.TestCase):
+    """الصورة الأكبر من حد الرفع في الخادم تُصغَّر في المتصفح قبل أن يرفعها Fluent Forms"""
+
+    def test_large_photo_is_shrunk_and_unshrinkable_file_is_refused(self):
+        with open(SNIPPET, encoding="utf-8") as handle:
+            text = handle.read()
+        start = text.index("<script>", text.index("function fajr_shrink_script"))
+        script = text[start + len("<script>"):text.index("</script>", start)]
+        limit = 2 * 1024 * 1024
+        script = script.replace("<?php echo wp_json_encode($config); ?>",
+                                json.dumps({"fields": ["personal_photo", "Passport_Copy"], "limit": limit}))
+        self.assertNotIn("<?php", script)
+        result = subprocess.run(["node", "-e", "const SCRIPT = " + json.dumps(script) + ";\n" + SHRINK_PAGE],
+                                capture_output=True, text=True, timeout=120)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        out = json.loads(result.stdout.strip().splitlines()[-1])
+        big = out["big"]
+        self.assertGreater(big["size"], limit)
+        self.assertEqual(len(big["got"]), 1, big)                      # يصل حدث واحد فقط، بالملف المصغَّر
+        name, kind, size = big["got"][0]
+        self.assertEqual((name, kind), ("personal_photo[]", "image/jpeg"))
+        self.assertLessEqual(size, limit * 0.9)
+        self.assertEqual(big["note"], "")
+        self.assertEqual(out["pdf"]["got"], [])                         # لا يصل إلى Fluent Forms
+        self.assertEqual(out["pdf"]["left"], 0)
+        self.assertIn("3.0 MB", out["pdf"]["note"])
+        self.assertIn("2.0 MB", out["pdf"]["note"])
+        self.assertEqual(out["small"]["got"], [["personal_photo[]", "image/jpeg", 1000]])
+        self.assertEqual(out["other"]["got"][0][1], "image/png")        # خانة غير مدرجة: لا تُمس
