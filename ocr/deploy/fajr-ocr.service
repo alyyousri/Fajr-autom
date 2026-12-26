@@ -1,0 +1,29 @@
+# خدمة قراءة الجواز على سيرفر المركز (2026-12-26). ينسخها install.sh إلى /etc/systemd/system/.
+# تستمع على 127.0.0.1 فقط: يكلمها ووردبريس من داخل السيرفر، ولا تُفتح للإنترنت.
+# القيود بشروط إدارة السيرفر: قراءة واحدة في كل مرة (عامل واحد وقفل في app.py)، و700 ميجا ونواة واحدة،
+# وأولوية منخفضة حتى لا تبطئ الموقع وMoodle. الصورة تُقرأ في الذاكرة فقط ولا تُكتب على القرص.
+[Unit]
+Description=Fajr passport reader (fajr-ocr)
+After=network.target
+
+[Service]
+User=fajrocr
+Group=fajrocr
+WorkingDirectory=/opt/fajr-ocr/app
+EnvironmentFile=/etc/fajr-ocr.env
+Environment=PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 OMP_NUM_THREADS=1
+ExecStart=/opt/fajr-ocr/venv/bin/gunicorn app:app --bind 127.0.0.1:8100 --workers 1 --threads 2 --timeout 120
+Restart=always
+RestartSec=5
+# MemoryMax لنظام cgroup v2، وMemoryLimit لـ cgroup v1 (الافتراضي في Ubuntu 20.04)
+MemoryMax=700M
+MemoryLimit=700M
+CPUQuota=100%
+Nice=10
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+
+[Install]
+WantedBy=multi-user.target

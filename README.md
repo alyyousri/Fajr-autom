@@ -210,6 +210,24 @@ birth date, expiry date, sex and the name as a suggestion (`POST /read` with `X-
 only and never logged or stored. A value is returned only when its check digit is right; characters of the passport
 number are never guessed. Set `WEBHOOK_SECRET` on it and `FAJR_OCR_URL` in WordPress.
 
+### On the centre's server (since 2026-12-26)
+
+The free Render plan (512 MB) was too tight: reading peaks at about 430 MB for the whole service, and the instance was
+killed for memory several times. The service now runs on the server that hosts fajr.com, listening on `127.0.0.1:8100`
+only (not reachable from the internet), as the systemd unit `ocr/deploy/fajr-ocr.service`: one read at a time, 700 MB and
+one CPU at most, low priority, user `fajrocr`, read-only file system. Install or update it as root:
+
+```bash
+sudo bash ocr/deploy/install.sh
+```
+
+It downloads `ocr/` from GitHub (`main`, or a branch/tag given as the first argument), installs Python 3.12 with `uv` under
+`/opt/fajr-ocr` (Ubuntu 20.04's Python 3.8 is too old for the reading libraries), and checks `/health`. The secret goes in
+`/etc/fajr-ocr.env` (`WEBHOOK_SECRET=` the same value as `FAJR_WEBHOOK_SECRET` in wp-config, mode 600) before the first
+run. Then set `define('FAJR_OCR_URL', 'http://127.0.0.1:8100');` in wp-config; with a local address the form page no longer
+wakes the service from the student's browser (plugin 1.15.5). Logs: `journalctl -u fajr-ocr`. The Render service can then
+be suspended.
+
 ## Run locally
 ```bash
 python -m venv venv && source venv/bin/activate

@@ -287,6 +287,15 @@ class PassportReadTests(unittest.TestCase):
         self.assertEqual(out[1]["url"], "https://ocr.test/read")
         self.assertEqual(out[1]["body"], {"data": "aW1n", "name": "p.jpg"})
 
+    def test_local_service_is_not_woken_from_the_browser(self):
+        script = ("function admin_url($p = '') { return $p; } function wp_create_nonce($a) { return 'n'; }"
+                  " $GLOBALS['fajr_passport_on_page'] = true; ob_start(); fajr_passport_script(); out(ob_get_clean());")
+        local = self.run_php(script, ocr="http://127.0.0.1:8100")[0]
+        self.assertIn('"ocr":""', local)                  # متصفح الطالب لا يرى عنوان الخدمة المحلية
+        self.assertIn("if(C.ocr){", local)
+        remote = self.run_php(script, ocr="https://fajr-ocr.onrender.com")[0]
+        self.assertIn('"ocr":"https:\\/\\/fajr-ocr.onrender.com"', remote)
+
     def test_unreadable_limit_and_off(self):
         out = self.run_php(
             "$_SERVER['REMOTE_ADDR'] = '1.2.3.4'; $_POST = array('data' => base64_encode('img'), 'name' => 'p.jpg');"
@@ -524,3 +533,25 @@ class PassportUploadTests(unittest.TestCase):
         self.assertEqual(out["answer"]["status"], "ok")
         import base64
         self.assertEqual(out["posts"][0]["body"], {"data": base64.b64encode(b"\xff\xd8jpeg-bytes" * 100).decode(), "name": "passport.jpg"})
+
+
+class OcrDeployFilesTests(unittest.TestCase):
+    """ملفات تثبيت خدمة قراءة الجواز على سيرفر المركز: محلية فقط، وبحدود الذاكرة والمعالج"""
+
+    def test_service_is_local_and_limited(self):
+        with open(os.path.join(ROOT, "ocr", "deploy", "fajr-ocr.service"), encoding="utf-8") as handle:
+            unit = handle.read()
+        self.assertIn("--bind 127.0.0.1:8100 --workers 1", unit)
+        for line in ("MemoryMax=700M", "MemoryLimit=700M", "CPUQuota=100%", "User=fajrocr", "ProtectSystem=strict",
+                     "EnvironmentFile=/etc/fajr-ocr.env"):
+            self.assertIn(line, unit)
+
+    @unittest.skipUnless(shutil.which("bash"), "bash is not installed")
+    def test_install_script_parses_and_keeps_the_secret_out(self):
+        path = os.path.join(ROOT, "ocr", "deploy", "install.sh")
+        self.assertEqual(subprocess.run(["bash", "-n", path]).returncode, 0)
+        with open(path, encoding="utf-8") as handle:
+            text = handle.read()
+        self.assertIn('chmod 600 "$ENV_FILE"', text)
+        self.assertNotIn("echo $WEBHOOK_SECRET", text)
+        self.assertIn("http://127.0.0.1:$PORT/health", text)
