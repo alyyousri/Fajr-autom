@@ -51,7 +51,12 @@ required". Phone camera photos are usually 3 MB or more. So for `personal_photo`
 `''` turns it off) the page shrinks an image above the limit in the browser before Fluent Forms uploads it (longest side
 2000 px, JPEG, under 90% of the limit), and the passport reader gets the same smaller file. A file that cannot be shrunk
 (a PDF over the limit, or a photo format the browser cannot open, such as HEIC on some Android phones) is refused at once
-with its size and the limit. Raising `upload_max_filesize` and `post_max_size` on the server is still worth doing for PDFs.
+with its size and the limit. Raising `upload_max_filesize` and `post_max_size` on the server is still worth doing for PDFs (done on
+2026-12-26: 12 MB / 16 MB in `public_html/.user.ini`).
+
+Since 1.15.4 the passport reader sends the image to `admin-ajax.php` as an uploaded file (multipart), not as base64 text:
+the server's ModSecurity refuses a request whose non-file data is over 1 MB (413), and base64 is a third larger than the
+file. WordPress turns the file into base64 for the reading service; the old `data` field still works for cached pages.
 
 ## Payment retries cover a night (plugin 1.15.0)
 

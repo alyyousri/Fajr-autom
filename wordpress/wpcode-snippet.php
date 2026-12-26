@@ -537,8 +537,18 @@ function fajr_passport_ajax() {
         wp_send_json(array('status' => 'limit')); // 10 صور في الساعة لكل زائر
     }
     set_transient($key, $count + 1, HOUR_IN_SECONDS);
-    $data = isset($_POST['data']) ? preg_replace('/^data:[^,]*,/', '', (string) wp_unslash($_POST['data'])) : '';
-    $name = isset($_POST['name']) ? sanitize_file_name(wp_unslash($_POST['name'])) : 'passport.jpg';
+    $upload = isset($_FILES['file']) && is_array($_FILES['file']) ? $_FILES['file'] : null;
+    if ($upload && (int) $upload['error'] === UPLOAD_ERR_OK && is_uploaded_file($upload['tmp_name'])
+        && (int) $upload['size'] > 0 && (int) $upload['size'] <= 9 * 1024 * 1024) {
+        // الطريقة الحالية (1.15.4): الصورة ملف مرفوع، ويحولها الخادم إلى base64 لخدمة القراءة
+        $data = base64_encode((string) file_get_contents($upload['tmp_name']));
+        $name = sanitize_file_name((string) $upload['name']);
+    } else {
+        // صفحات حُفظت في الكاش قبل 1.15.4 ما زالت ترسل الصورة نصاً base64 في الحقل data
+        $data = isset($_POST['data']) ? preg_replace('/^data:[^,]*,/', '', (string) wp_unslash($_POST['data'])) : '';
+        $name = isset($_POST['name']) ? sanitize_file_name(wp_unslash($_POST['name'])) : 'passport.jpg';
+    }
+    $name = $name !== '' ? $name : 'passport.jpg';
     if ($data === '' || strlen($data) > 12 * 1024 * 1024 || base64_decode($data, true) === false) {
         wp_send_json(array('status' => 'unreadable'));
     }
@@ -592,22 +602,23 @@ function setSex(form,sex){if(!sex)return 0;var radios=form.querySelectorAll('inp
  for(var i=0;i<radios.length;i++){if(radios[i].checked)return 0;}
  for(i=0;i<radios.length;i++){if(radios[i].value.toLowerCase()===sex.toLowerCase()){radios[i].checked=true;mark(radios[i]);return 1;}}return 0;}
 function shrink(file,done){
- if(file.type==='application/pdf'){if(file.size>8*1024*1024)return done(null);var r=new FileReader();r.onload=function(){done(r.result)};r.readAsDataURL(file);return;}
+ // تُرسل الصورة ملفاً لا نصاً (1.15.4): ModSecurity في الخادم يرفض أي طلب نصي فوق 1 ميجا بالرد 413، ونص base64 أكبر من الملف بالثلث
+ if(file.type==='application/pdf'){return done(file.size>8*1024*1024?null:file);}
  if(!/^image\//.test(file.type))return done(null);
  var img=new Image(),url=URL.createObjectURL(file);
  img.onload=function(){var s=Math.min(1,1600/Math.max(img.width,img.height)),c=document.createElement('canvas');
   c.width=Math.round(img.width*s);c.height=Math.round(img.height*s);c.getContext('2d').drawImage(img,0,0,c.width,c.height);
-  URL.revokeObjectURL(url);done(c.toDataURL('image/jpeg',0.92));};
+  URL.revokeObjectURL(url);c.toBlob(function(b){done(b);},'image/jpeg',0.92);};
  img.onerror=function(){done(null)};img.src=url;}
 document.addEventListener('change',function(ev){
  var input=ev.target;if(!input||input.type!=='file'||(input.name||'').replace('[]','')!==C.field||!input.files||!input.files[0])return;
  var form=input.closest('form'),file=input.files[0];if(!form)return;
  var at={form:form,box:groupOf(input)};
  note(at,'Reading your passport… this can take up to a minute.');
- shrink(file,function(data){
-  if(!data){note(at,'We could not read this file automatically. Please type your details below.',false);return;}
+ shrink(file,function(blob){
+  if(!blob){note(at,'We could not read this file automatically. Please type your details below.',false);return;}
   var body=new FormData();body.append('action','fajr_passport_read');body.append('nonce',C.nonce);
-  body.append('name',file.type==='application/pdf'?'passport.pdf':'passport.jpg');body.append('data',data);
+  body.append('file',blob,file.type==='application/pdf'?'passport.pdf':'passport.jpg');
   fetch(C.ajax,{method:'POST',body:body,credentials:'same-origin'}).then(function(r){return r.json()}).then(function(res){
    if(!res||res.status!=='ok'){note(at,'We could not read the passport automatically. Please type your details below.',false);return;}
    var n=setText(form,'passport_no',res.number)+setDate(form,'passport_expiry',res.expiry_date)+setDate(form,'datetime_1',res.birth_date)
