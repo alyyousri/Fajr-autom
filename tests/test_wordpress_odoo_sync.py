@@ -321,7 +321,8 @@ const input = group.appendChild(new El('input', {type: 'file', name: 'Passport_C
 input.files = [{type: 'application/pdf', size: 10}];
 const number = form.appendChild(new El('input', {name: 'passport_no'}));
 let answer, afterChange;
-const sandbox = { document, console, Event: function () {}, FormData: function () { this.append = () => {}; },
+const sent = [];
+const sandbox = { document, console, Event: function () {}, FormData: function () { this.append = (k, v, n) => sent.push([k, typeof v === 'object' ? 'blob' : v, n || null]); },
   FileReader: function () { this.readAsDataURL = () => { this.result = 'data:application/pdf;base64,eA=='; this.onload(); }; },
   fetch: (url) => url.includes('/health') ? Promise.resolve() : Promise.resolve({json: () => answer}) };
 vm.runInNewContext(SCRIPT, sandbox);
@@ -341,6 +342,7 @@ function run(res, change) {
   out.push(await run({status: 'unreadable'}, () => group.removeChild(input)));
   out.push(await run({status: 'ok', number: 'X1'}, () => {                               // استبدال المجموعة كلها
     form.removeChild(group); group = form.appendChild(new El('div', {'class': 'ff-el-group', 'data-name': 'Passport_Copy'})); }));
+  out.push(sent.filter(x => x[0] !== 'nonce'));
   console.log(JSON.stringify(out));
 })();
 """
@@ -361,7 +363,10 @@ class PassportNoteTests(unittest.TestCase):
         result = subprocess.run(["node", "-e", "const SCRIPT = " + json.dumps(script) + ";\n" + PASSPORT_DOM],
                                 capture_output=True, text=True, timeout=30)
         self.assertEqual(result.returncode, 0, result.stderr)
-        filled, failed, regrouped = json.loads(result.stdout)
+        filled, failed, regrouped, sent = json.loads(result.stdout)
+        # الصورة تُرسل ملفاً (multipart) لا نصاً base64: ModSecurity يرفض الطلب النصي فوق 1 ميجا
+        self.assertEqual(sent[:2], [["action", "fajr_passport_read", None], ["file", "blob", "passport.pdf"]])
+        self.assertNotIn("data", [k for k, _v, _n in sent])
         self.assertTrue(filled["before"].startswith("Reading your passport"))
         self.assertTrue(filled["text"].startswith("✔ We filled 1 field(s)"), filled)
         self.assertEqual((filled["color"], filled["inPage"], filled["number"]), ("#1e7d32", True, "L898902C3"))
@@ -475,3 +480,47 @@ class ShrinkUploadTests(unittest.TestCase):
         self.assertIn("2.0 MB", out["pdf"]["note"])
         self.assertEqual(out["small"]["got"], [["personal_photo[]", "image/jpeg", 1000]])
         self.assertEqual(out["other"]["got"][0][1], "image/png")        # خانة غير مدرجة: لا تُمس
+
+
+@unittest.skipUnless(shutil.which("php") and shutil.which("curl"), "php or curl is not installed")
+class PassportUploadTests(unittest.TestCase):
+    """الصورة المرسلة ملفاً مرفوعاً (multipart) تصل إلى خدمة القراءة نصاً base64، كما كان الحقل data القديم"""
+
+    def test_uploaded_file_is_forwarded(self):
+        import socket
+        import time
+        prelude = ("define('FAJR_OCR_URL', 'https://ocr.test');\n"
+                   "function check_ajax_referer($a, $k) { return true; }\n"
+                   "function sanitize_file_name($v) { return preg_replace('/[^A-Za-z0-9._-]/', '', $v); }\n"
+                   "function wp_unslash($v) { return $v; }\n"
+                   "function wp_send_json($v) { echo json_encode(array('answer' => $v, 'posts' => $GLOBALS['posts'])); exit; }\n"
+                   "$GLOBALS['replies'][] = array(200, array('status' => 'ok', 'number' => 'L898902C3'));\n")
+        with tempfile.TemporaryDirectory() as tmp:
+            router = os.path.join(tmp, "router.php")
+            with open(router, "w", encoding="utf-8") as handle:
+                handle.write(STUBS + prelude + f"require {SNIPPET!r};\n$_SERVER['REMOTE_ADDR'] = '1.2.3.4'; fajr_passport_ajax();\n")
+            image = os.path.join(tmp, "p.jpg")
+            with open(image, "wb") as handle:
+                handle.write(b"\xff\xd8jpeg-bytes" * 100)
+            with socket.socket() as sock:
+                sock.bind(("127.0.0.1", 0))
+                port = sock.getsockname()[1]
+            server = subprocess.Popen(["php", "-S", f"127.0.0.1:{port}", router], cwd=tmp,
+                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            try:
+                for _ in range(50):
+                    try:
+                        socket.create_connection(("127.0.0.1", port), timeout=0.2).close()
+                        break
+                    except OSError:
+                        time.sleep(0.1)
+                result = subprocess.run(["curl", "-s", "--noproxy", "*", "-F", "action=fajr_passport_read", "-F", "nonce=n",
+                                         "-F", f"file=@{image};filename=passport.jpg;type=image/jpeg", f"http://127.0.0.1:{port}/"],
+                                        capture_output=True, text=True, timeout=30)
+            finally:
+                server.terminate()
+                server.wait(timeout=10)
+        out = json.loads(result.stdout)
+        self.assertEqual(out["answer"]["status"], "ok")
+        import base64
+        self.assertEqual(out["posts"][0]["body"], {"data": base64.b64encode(b"\xff\xd8jpeg-bytes" * 100).decode(), "name": "passport.jpg"})
