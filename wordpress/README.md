@@ -43,6 +43,16 @@ into the plugin (`wpcode-snippet.php` → `includes/registration.php`, `portal-s
   the gallery and files. The photo goes into the same upload field, so Fluent Forms uploads it and the passport
   autofill runs as usual.
 
+## Photos shrunk before upload (plugin 1.15.3)
+
+The web server drops any upload larger than PHP's limit (2 MB on 2026-12-26, read from `wp_max_upload_size()`), although the
+Fluent Forms fields allow 10 MB: the file then arrives empty and the student sees a misleading "The personal_photo field is
+required". Phone camera photos are usually 3 MB or more. So for `personal_photo` and `Passport_Copy` (`FAJR_SHRINK_FIELDS`;
+`''` turns it off) the page shrinks an image above the limit in the browser before Fluent Forms uploads it (longest side
+2000 px, JPEG, under 90% of the limit), and the passport reader gets the same smaller file. A file that cannot be shrunk
+(a PDF over the limit, or a photo format the browser cannot open, such as HEIC on some Android phones) is refused at once
+with its size and the limit. Raising `upload_max_filesize` and `post_max_size` on the server is still worth doing for PDFs.
+
 ## Payment retries cover a night (plugin 1.15.0)
 
 When Odoo cannot be reached while a payment is recorded (the Odoo server stops for hours at night), the plugin retries
