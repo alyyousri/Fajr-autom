@@ -32,7 +32,7 @@ mkdir -p "$APP/app.new"
 cp "$tmp"/ocr/app.py "$tmp"/ocr/worker.py "$tmp"/ocr/mrz.py "$tmp"/ocr/requirements.txt "$APP/app.new/"
 
 export UV_PYTHON_INSTALL_DIR="$APP/python" UV_CACHE_DIR="$APP/.uv-cache"
-[ -x "$APP/venv/bin/python" ] || uv venv --python 3.12 "$APP/venv"
+[ -x "$APP/venv/bin/python" ] || uv venv --python 3.12 --python-preference only-managed "$APP/venv"
 uv pip install --python "$APP/venv/bin/python" -r "$APP/app.new/requirements.txt"
 uv pip install --python "$APP/venv/bin/python" --no-deps rapidocr_onnxruntime==1.2.3
 rm -rf "$APP/.uv-cache"
