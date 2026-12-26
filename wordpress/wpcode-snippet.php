@@ -572,19 +572,28 @@ function fajr_passport_ajax() {
 add_action('wp_ajax_fajr_passport_read', 'fajr_passport_ajax');
 add_action('wp_ajax_nopriv_fajr_passport_read', 'fajr_passport_ajax');
 
+/**
+ * هل خدمة القراءة على سيرفر الموقع نفسه (1.15.5، 2026-12-26)؟ عندئذ لا يراها متصفح الطالب، ولا توقظها الصفحة
+ * لأنها لا تنام. مثال wp-config: define('FAJR_OCR_URL', 'http://127.0.0.1:8100');
+ */
+function fajr_ocr_is_local() {
+    $host = strtolower((string) parse_url((string) FAJR_OCR_URL, PHP_URL_HOST));
+    return in_array($host, array('127.0.0.1', 'localhost', '::1', '[::1]'), true);
+}
+
 function fajr_passport_script() {
     if (empty($GLOBALS['fajr_passport_on_page']) || FAJR_OCR_URL === '') {
         return;
     }
     $config = array(
         'ajax' => admin_url('admin-ajax.php'), 'nonce' => wp_create_nonce('fajr_passport'),
-        'ocr' => rtrim(FAJR_OCR_URL, '/'), 'field' => FAJR_PASSPORT_FIELD,
+        'ocr' => fajr_ocr_is_local() ? '' : rtrim(FAJR_OCR_URL, '/'), 'field' => FAJR_PASSPORT_FIELD,
     );
     ?>
 <script>
 (function(){
 var C=<?php echo wp_json_encode($config); ?>;
-try{fetch(C.ocr+'/health',{mode:'no-cors'}).catch(function(){});}catch(e){} // تصحية الخدمة المجانية
+if(C.ocr){try{fetch(C.ocr+'/health',{mode:'no-cors'}).catch(function(){});}catch(e){}} // إيقاظ خدمة Render النائمة (لا يلزم للخدمة المحلية)
 function q(form,name){return form.querySelector('[name="'+name+'"]');}
 // Fluent Forms يستبدل حقل الملف بعد رفعه، فتُحفظ مجموعة الحقل عند الاختيار، ويُعاد البحث عنها في الاستمارة إن انفصلت عن الصفحة
 function groupOf(input){return input.closest('.ff-el-group')||input.parentNode;}
