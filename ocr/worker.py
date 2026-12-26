@@ -38,9 +38,18 @@ def images(raw, name):
     if name.lower().endswith(".pdf") or raw[:5] == b"%PDF-":
         import pypdfium2
         pdf = pypdfium2.PdfDocument(raw)
-        pages = [pdf[i].render(scale=2).to_pil() for i in range(min(len(pdf), 2))]
+        pages = []
+        for i in range(min(len(pdf), 2)):
+            page = pdf[i]
+            # مقياس يجعل الصفحة في حدود MAX_SIDE مباشرة، بدل رسمها مضاعفة ثم تصغيرها (2026-12-26: توفير الذاكرة)
+            scale = min(2.0, MAX_SIDE / max(page.get_size()))
+            pages.append(page.render(scale=scale).to_pil())
+            page.close()
+        pdf.close()
     else:
-        pages = [ImageOps.exif_transpose(Image.open(io.BytesIO(raw)))]
+        image = Image.open(io.BytesIO(raw))
+        image.draft("RGB", (MAX_SIDE, MAX_SIDE))  # صورة JPEG كبيرة تُفك بحجم مصغَّر من البداية
+        pages = [ImageOps.exif_transpose(image)]
     out = []
     for page in pages:
         page = page.convert("RGB")
@@ -57,11 +66,17 @@ def attempts(image):
 
 
 def read(raw, name, lines_of=None):
+    # الصفحات تُجهَّز وتُصغَّر أولاً ثم يُحمَّل نموذج القراءة، فلا تجتمع ذروتا الذاكرة: فك صورة كبيرة داخل PDF
+    # (5200×3780 نحو 78 ميجا) فوق النموذج (~360 ميجا) أوقف الخدمة على حد 512 ميجا (2026-12-26).
+    pages = images(raw, name)
+    del raw
     if lines_of is None:
+        import gc
         import numpy
+        gc.collect()
         ocr = engine()
         lines_of = lambda image: [item[1] for item in (ocr(numpy.array(image))[0] or [])]
-    for image in images(raw, name):
+    for image in pages:
         tries = attempts(image)
         for index, attempt in enumerate(tries):
             found = mrz.parse(lines_of(attempt))
