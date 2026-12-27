@@ -287,6 +287,16 @@ class PassportReadTests(unittest.TestCase):
         self.assertEqual(out[1]["url"], "https://ocr.test/read")
         self.assertEqual(out[1]["body"], {"data": "aW1n", "name": "p.jpg"})
 
+    def test_wordpress_waits_45_seconds_for_the_local_service(self):
+        with open(SNIPPET, encoding="utf-8") as handle:
+            text = handle.read()
+        call = text[text.index("FAJR_OCR_URL, '/') . '/read'"):]
+        self.assertIn("'timeout' => 45,", call[:300])               # كانت 75 لإيقاظ Render
+
+    def test_render_no_longer_runs_the_reader(self):
+        with open(os.path.join(ROOT, "render.yaml"), encoding="utf-8") as handle:
+            self.assertNotIn("name: fajr-ocr", handle.read())
+
     def test_local_service_is_not_woken_from_the_browser(self):
         script = ("function admin_url($p = '') { return $p; } function wp_create_nonce($a) { return 'n'; }"
                   " $GLOBALS['fajr_passport_on_page'] = true; ob_start(); fajr_passport_script(); out(ob_get_clean());")

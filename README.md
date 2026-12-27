@@ -203,7 +203,7 @@ Before going live:
 
 ## Passport reading service (`ocr/`)
 
-A second, free Render service (`fajr-ocr` in `render.yaml`, plan free, root `ocr/`) reads the machine-readable zone of a
+A second service (`fajr-ocr`, root `ocr/`, now on the centre's server: see below) reads the machine-readable zone of a
 passport photo or PDF with RapidOCR (ONNX, no system packages), checks the check digits and returns the passport number,
 birth date, expiry date, sex and the name as a suggestion (`POST /read` with `X-Webhook-Token` = the same
 `WEBHOOK_SECRET`; `GET /health`). It is separate because reading needs about 400 MB of memory. Images are read in memory
@@ -225,8 +225,8 @@ It downloads `ocr/` from GitHub (`main`, or a branch/tag given as the first argu
 `/opt/fajr-ocr` (Ubuntu 20.04's Python 3.8 is too old for the reading libraries), and checks `/health`. The secret goes in
 `/etc/fajr-ocr.env` (`WEBHOOK_SECRET=` the same value as `FAJR_WEBHOOK_SECRET` in wp-config, mode 600) before the first
 run. Then set `define('FAJR_OCR_URL', 'http://127.0.0.1:8100');` in wp-config; with a local address the form page no longer
-wakes the service from the student's browser (plugin 1.15.5). Logs: `journalctl -u fajr-ocr`. The Render service can then
-be suspended.
+wakes the service from the student's browser (plugin 1.15.5), and WordPress waits at most 45 s for it (plugin 1.15.6).
+Logs: `journalctl -u fajr-ocr`. The old Render service is suspended (2026-12-26) and no longer in `render.yaml`.
 
 ## Run locally
 ```bash

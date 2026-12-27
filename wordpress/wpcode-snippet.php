@@ -506,7 +506,7 @@ add_action('fluentform_submission_inserted', 'fajr_entry_register_online', 25, 3
  * ولو ماتقريتش، مفيش حاجة بتتغير والطالب بيكتب زي الأول. الصورة مابتتحفظش في الخدمة.
  * ===================================================================== */
 if (!defined('FAJR_OCR_URL')) {
-    define('FAJR_OCR_URL', ''); // مثلا https://fajr-ocr.onrender.com (فاضي = الميزة مقفولة)
+    define('FAJR_OCR_URL', ''); // مثلاً http://127.0.0.1:8100 (الخدمة على سيرفر الموقع)؛ فارغ = الميزة معطلة
 }
 if (!defined('FAJR_PASSPORT_FIELD')) {
     define('FAJR_PASSPORT_FIELD', 'Passport_Copy');
@@ -553,7 +553,7 @@ function fajr_passport_ajax() {
         wp_send_json(array('status' => 'unreadable'));
     }
     $response = wp_remote_post(rtrim(FAJR_OCR_URL, '/') . '/read', array(
-        'timeout' => 75, // الخدمة المجانية ممكن تكون نايمة (دقيقة تقريبا)
+        'timeout' => 45, // الخدمة على سيرفر الموقع لا تنام، والقراءة نحو 5 ثوانٍ؛ مهلة أقصر لا تحجز عمليات PHP (1.15.6)
         'headers' => array('Content-Type' => 'application/json', 'X-Webhook-Token' => FAJR_WEBHOOK_SECRET),
         'body' => wp_json_encode(array('data' => $data, 'name' => $name)),
         'data_format' => 'body',

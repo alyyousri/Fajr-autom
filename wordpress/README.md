@@ -69,13 +69,14 @@ A retry never records a payment twice.
 
 When a student uploads the passport copy (`Passport_Copy`) on the admission form or form 8, the page shrinks the image
 (max 1600 px; a PDF up to 8 MB is sent as is) and sends it through `admin-ajax.php` (`fajr_passport_read`, nonce, 10 per
-visitor per hour) to the free reading service `fajr-ocr` (`FAJR_OCR_URL` in wp-config, e.g. `https://fajr-ocr.onrender.com`;
+visitor per hour) to the reading service `fajr-ocr` on the site's own server (`FAJR_OCR_URL` in wp-config: `http://127.0.0.1:8100`;
 empty = off). If the passport's two machine-readable lines are read **and their check digits are right**, the empty
 fields are filled and highlighted for the student to check: `passport_no`, `passport_expiry`, `datetime_1` (birth date),
 `input_radio` (gender), and the name (`names[first_name]` / `names[last_name]`, a suggestion only: the name has no check
 digit). Fields the student already typed are never overwritten. If the passport cannot be read, nothing changes and the
 student types the details. The passport number and expiry the student confirms go to Odoo (`passport_no`,
-`passport_expiry_date`). The page wakes the free service when it opens (it sleeps after 15 minutes).
+`passport_expiry_date`). WordPress waits at most 45 s for a read (plugin 1.15.6); with a remote service address the page
+also wakes the service when it opens.
 
 Under the Passport Copy field the student sees "Reading your passport…", then a green "✔ We filled N field(s)…" or a red
 "We could not read…". Fluent Forms replaces the file input after its upload, so the script keeps the field's group from
