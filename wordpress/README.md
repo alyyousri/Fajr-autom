@@ -50,6 +50,14 @@ after 15 min, 30 min, 1 h, 2 h, 4 h and 8 h (`FAJR_PAYMENTS_MAX_TRIES`, default 
 payment or order "record by hand". Each retry is noted on the WooCommerce order or in the Fluent Forms entry log.
 A retry never records a payment twice.
 
+## Payments not recorded in Odoo (plugin 1.16.0)
+
+**Fajr Portal → Odoo sync** lists the paid Stripe payments (fees forms and shop orders) since a date that are not in
+Odoo: rejected (e.g. a wrong student code, with the reason), retries used up, still retrying, or never sent. Each row
+links to the entry or order and has **Send again**, which sends it to Odoo at once with fresh retries; a payment already
+in Odoo is not recorded twice. The list starts at most 60 days back (`FAJR_PAY_LIST_DAYS`) and never before 2026-12-05
+(`FAJR_PAY_LIST_FROM`), when automatic recording started: earlier payments were recorded by hand.
+
 ## Passport autofill (plugin 1.14.0, message fix 1.14.1)
 
 When a student uploads the passport copy (`Passport_Copy`) on the admission form or form 8, the page shrinks the image

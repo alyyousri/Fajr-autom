@@ -29,6 +29,7 @@ function get_user_meta() { return ''; }
 function current_time($f) { return '2026-12-02'; }
 function get_option($k, $d = false) { return isset($GLOBALS['options'][$k]) ? $GLOBALS['options'][$k] : $d; }
 function update_option($k, $v, $a = null) { $GLOBALS['options'][$k] = $v; return true; }
+function delete_option($k) { unset($GLOBALS['options'][$k]); return true; }
 function wp_json_encode($v) { return json_encode($v); }
 function wp_remote_post($url, $args) { $GLOBALS['posts'][] = json_decode($args['body'], true); return $GLOBALS['reply']; }
 function is_wp_error($v) { return false; }
@@ -40,9 +41,10 @@ define('MINUTE_IN_SECONDS', 60);
 if (!defined('HOUR_IN_SECONDS')) { define('HOUR_IN_SECONDS', 3600); }
 define('FAJR_WEBHOOK_SECRET', 's3cret');
 class FakeWpdb {
-    public $prefix = 'wp_'; public $sub;
+    public $prefix = 'wp_'; public $sub; public $list;
     function prepare($q) { $a = func_get_args(); array_shift($a); return vsprintf(str_replace(array('%d', '%s'), array('%d', "'%s'"), $q), $a); }
     function get_row($q) { return $this->sub; }
+    function get_results($q) { $GLOBALS['queries'][] = $q; return isset($this->list) ? $this->list : array($this->sub); }
     function get_var($q) { return strpos($q, 'SHOW TABLES') === 0 ? 'wp_fluentform_transactions' : 'pi_3Qxyz'; }
 }
 $GLOBALS['wpdb'] = new FakeWpdb();
@@ -165,3 +167,49 @@ class FluentFormsPaymentTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(shutil.which("php"), "php is not installed")
+class UnrecordedPaymentsTests(unittest.TestCase):
+    run_php = FluentFormsPaymentTests.run_php
+
+    LIST = ("$s = $GLOBALS['wpdb']->sub; $rows = array();"
+            " foreach (array(812, 813, 814, 815) as $id) { $r = clone $s; $r->id = $id; $r->created_at = '2026-12-20 10:00:00'; $rows[] = $r; }"
+            " $GLOBALS['wpdb']->list = $rows;"
+            " update_option('fajr_ff_odoo_812', 'done'); update_option('fajr_ff_odoo_813', 'manual');"
+            " update_option('fajr_ff_odoo_note_813', 'student_not_found'); update_option('fajr_ff_odoo_tries_814', 2);")
+
+    def test_lists_paid_stripe_payments_not_in_odoo(self):
+        out = self.run_php(self.LIST + " $GLOBALS['options']['list'] = fajr_pay_unrecorded('2026-12-01');")
+        items = out["options"]["list"]
+        self.assertEqual([i["id"] for i in items], [813, 814, 815])  # 812 اتسجلت
+        self.assertEqual([i["status"] for i in items], ["not recorded", "retrying", "not sent"])
+        self.assertEqual(items[0]["why"], "student_not_found")
+        self.assertEqual(items[1]["why"], "Odoo not reached, try 2/7")
+        self.assertEqual(items[0]["codes"], ["MA-2026-[BRO4] ONL-037519"])
+        self.assertEqual((items[0]["amount"], items[0]["currency"], items[0]["date"]), (153.75, "USD", "2026-12-20 10:00"))
+        self.assertEqual(out["posts"], [])  # العرض مابيبعتش حاجة
+
+    def test_bad_date_falls_back_to_last_60_days(self):
+        out = self.run_php("$GLOBALS['options']['since'] = array(fajr_pay_list_since('x'), fajr_pay_list_since('2026-12-10'),"
+                           " fajr_pay_list_since('2026-11-01'));")
+        bad, good, early = out["options"]["since"]
+        self.assertRegex(bad, r"^\d{4}-\d{2}-\d{2}$")
+        self.assertGreaterEqual(bad, "2026-12-05")
+        self.assertEqual(good, "2026-12-10")
+        self.assertEqual(early, "2026-12-05")  # قبلها كانت بتتسجل باليد
+
+    def test_send_again_resets_and_records(self):
+        out = self.run_php(self.LIST + " $GLOBALS['options']['msg'] = fajr_pay_resend('ff', 813);")
+        self.assertEqual(len(out["posts"]), 1)
+        self.assertEqual(out["posts"][0]["order_id"], "812")  # FakeWpdb بيرجّع نفس الإدخال
+        self.assertEqual(out["options"]["fajr_ff_odoo_813"], "done")
+        self.assertNotIn("fajr_ff_odoo_note_813", out["options"])
+        self.assertIn("recorded in Odoo", out["options"]["msg"])
+
+    def test_send_again_rejected_keeps_the_reason(self):
+        out = self.run_php(self.LIST + " $GLOBALS['reply'] = array('code' => 422, 'body' => '{\"message\":\"student_not_found\"}');"
+                           " $GLOBALS['options']['msg'] = fajr_pay_resend('ff', 813);")
+        self.assertEqual(out["options"]["fajr_ff_odoo_813"], "manual")
+        self.assertEqual(out["options"]["fajr_ff_odoo_note_813"], "student_not_found")
+        self.assertIn("NOT recorded (student_not_found)", out["options"]["msg"])

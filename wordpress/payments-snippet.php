@@ -11,7 +11,8 @@
  * - بعد نجاح الدفع بـ Stripe بيبعت الطلب لخدمة Fajr-autom (/payments/webhook) من السيرفر،
  *   والخدمة بتعمل في Odoo فاتورة + دفعة **مسودة** على الطالب بالكود، والمحاسب بيراجعها ويرحّلها.
  * - كل كتاب بيتسجل بالـ SKU بتاعه في WooCommerce = كود المنتج (Internal Reference) في Odoo.
- * - النتيجة بتظهر كملاحظة على الطلب. لو Odoo مش متاح بيعيد المحاولة كل 15 دقيقة (5 مرات).
+ * - النتيجة بتظهر كملاحظة على الطلب. لو Odoo مش متاح بيعيد المحاولة على مدى حوالي 16 ساعة (7 مرات).
+ * - الدفعات اللي ماتسجلتش بتظهر في تاب Fajr Portal → Odoo sync بزرار "Send again".
  *
  * نوع الـ Snippet في WPCode: PHP Snippet. بيستخدم FAJR_WEBHOOK_SECRET (نفس سر سنيبت التسجيل).
  * ملحوظة: صفحة الدفع لازم تكون الـ Checkout الكلاسيكي (شورت كود [woocommerce_checkout]) عشان الخانة تظهر.
@@ -161,6 +162,7 @@ function fajr_pay_send_order($order_id) {
     if ($code === 400 || $code === 422) {
         // مش هينفع يتسجل تلقائي (كود طالب غلط، ...): مابنعيدش، والمحاسب يسجله يدويًا
         $order->update_meta_data('_fajr_odoo_status', 'manual');
+        $order->update_meta_data('_fajr_odoo_note', $message);
         $order->add_order_note('NOT recorded in Odoo (' . $message . '): record this payment by hand.');
         $order->save();
         fajr_pay_log('Order ' . $order_id . ' needs manual recording: ' . $message);
@@ -175,6 +177,7 @@ function fajr_pay_send_order($order_id) {
         $order->add_order_note('Odoo not reached (HTTP ' . $code . '), retry ' . $tries . '/' . FAJR_PAYMENTS_MAX_TRIES . ' in ' . fajr_pay_retry_label($delay) . '.');
     } else {
         $order->update_meta_data('_fajr_odoo_status', 'manual');
+        $order->update_meta_data('_fajr_odoo_note', 'Odoo not reached after ' . $tries . ' tries (HTTP ' . $code . ')');
         $order->add_order_note('NOT recorded in Odoo after ' . $tries . ' tries (HTTP ' . $code . '): record this payment by hand.');
     }
     if ($code === 403) {
@@ -370,6 +373,7 @@ function fajr_ff_send_payment($submission_id) {
     }
     if ($code === 400 || $code === 422) {
         update_option($state_key, 'manual', false);
+        update_option('fajr_ff_odoo_note_' . $submission_id, $message, false);
         fajr_ff_entry_log($submission, 'failed', 'NOT recorded in Odoo', $message . ': record this payment by hand.');
         fajr_pay_log('Entry ' . $submission_id . ' needs manual recording: ' . $message);
         return;
@@ -383,9 +387,163 @@ function fajr_ff_send_payment($submission_id) {
         fajr_ff_entry_log($submission, 'info', 'Odoo not reached', 'HTTP ' . $code . ', retry ' . $tries . '/' . FAJR_PAYMENTS_MAX_TRIES . ' in ' . fajr_pay_retry_label($delay) . '.');
     } else {
         update_option($state_key, 'manual', false);
+        update_option('fajr_ff_odoo_note_' . $submission_id, 'Odoo not reached after ' . $tries . ' tries (HTTP ' . $code . ')', false);
         fajr_ff_entry_log($submission, 'failed', 'NOT recorded in Odoo', 'After ' . $tries . ' tries (HTTP ' . $code . '): record this payment by hand.');
     }
     if ($code === 403) {
         fajr_pay_log('FORBIDDEN (403): FAJR_WEBHOOK_SECRET differs from WEBHOOK_SECRET on the server');
     }
+}
+
+
+// =====================================================================
+// الدفعات اللي ماتسجلتش في Odoo (تاب Fajr Portal → Odoo sync، 1.16.0)
+// كل دفعة Stripe مدفوعة (فورم المصروفات أو WooCommerce) من تاريخ معين ولسه مش "done": اترفضت (كود طالب غلط، ...)،
+// أو المحاولات خلصت، أو لسه بتتعاد، أو ماتبعتتش خالص (الحدث ماوصلش). زرار "Send again" بيبعتها تاني فورًا.
+// =====================================================================
+if (!defined('FAJR_PAY_LIST_DAYS')) {
+    define('FAJR_PAY_LIST_DAYS', 60); // الافتراضي: آخر 60 يوم
+}
+
+if (!defined('FAJR_PAY_LIST_FROM')) {
+    // قبل كده الدفعات كانت بتتسجل باليد، فمابتظهرش (عشان "Send again" مايكررهاش في Odoo)
+    define('FAJR_PAY_LIST_FROM', '2026-12-05');
+}
+
+function fajr_pay_list_since($raw) {
+    $raw = is_string($raw) ? trim($raw) : '';
+    $since = preg_match('/^\d{4}-\d{2}-\d{2}$/', $raw) ? $raw : gmdate('Y-m-d', time() - FAJR_PAY_LIST_DAYS * 86400);
+    return max($since, FAJR_PAY_LIST_FROM);
+}
+
+/** حالة دفعة مش مسجلة: array(status, why) */
+function fajr_pay_unrecorded_status($state, $tries, $note) {
+    if ($state === 'manual') {
+        return array('not recorded', $note !== '' ? $note : 'Rejected or Odoo not reached');
+    }
+    if ($tries > 0) {
+        return array('retrying', 'Odoo not reached, try ' . $tries . '/' . FAJR_PAYMENTS_MAX_TRIES);
+    }
+    return array('not sent', 'Never sent to Odoo');
+}
+
+/** الدفعات المدفوعة بـ Stripe من تاريخ $since اللي لسه ماتسجلتش في Odoo (الأحدث الأول) */
+function fajr_pay_unrecorded($since) {
+    global $wpdb;
+    $since = fajr_pay_list_since($since);
+    $items = array();
+    $forms = fajr_ff_payment_form_ids();
+    if ($forms && isset($wpdb)) {
+        $rows = $wpdb->get_results($wpdb->prepare(
+            "SELECT * FROM {$wpdb->prefix}fluentform_submissions WHERE form_id IN (" . implode(',', array_map('intval', $forms)) . ")"
+            . " AND payment_status = 'paid' AND payment_method LIKE %s AND created_at >= %s ORDER BY id DESC LIMIT 500",
+            'stripe%', $since . ' 00:00:00'));
+        foreach ((array) $rows as $row) {
+            $id = (int) $row->id;
+            $state = get_option('fajr_ff_odoo_' . $id);
+            if ($state === 'done') {
+                continue;
+            }
+            $payload = fajr_ff_payload($row);
+            list($status, $why) = fajr_pay_unrecorded_status($state, (int) get_option('fajr_ff_odoo_tries_' . $id), (string) get_option('fajr_ff_odoo_note_' . $id, ''));
+            $items[] = array(
+                'source' => 'ff', 'id' => $id, 'form' => (int) $row->form_id, 'date' => substr((string) $row->created_at, 0, 16),
+                'codes' => array_values(array_filter(array_map(function ($a) { return $a['student_code']; }, $payload['allocations']))),
+                'amount' => $payload['total'], 'currency' => $payload['currency'], 'status' => $status, 'why' => $why,
+            );
+        }
+    }
+    if (function_exists('wc_get_orders')) {
+        $orders = wc_get_orders(array('limit' => 200, 'status' => array('processing', 'completed'), 'date_paid' => '>=' . $since,
+                                      'orderby' => 'date', 'order' => 'DESC'));
+        foreach ((array) $orders as $order) {
+            if (strpos((string) $order->get_payment_method(), 'stripe') !== 0 || $order->get_meta('_fajr_odoo_status') === 'done') {
+                continue;
+            }
+            list($status, $why) = fajr_pay_unrecorded_status((string) $order->get_meta('_fajr_odoo_status'),
+                (int) $order->get_meta('_fajr_odoo_tries'), (string) $order->get_meta('_fajr_odoo_note'));
+            $paid = $order->get_date_paid();
+            $items[] = array(
+                'source' => 'wc', 'id' => (int) $order->get_id(), 'form' => 0, 'date' => $paid ? $paid->date('Y-m-d H:i') : '',
+                'codes' => array_filter(array((string) $order->get_meta('_fajr_student_code'))),
+                'amount' => (float) $order->get_total(), 'currency' => (string) $order->get_currency(), 'status' => $status, 'why' => $why,
+            );
+        }
+    }
+    return $items;
+}
+
+/** يبعت دفعة لـ Odoo تاني من الأول (المحاولات بتتصفّر) وبيرجع رسالة بالنتيجة */
+function fajr_pay_resend($source, $id) {
+    $id = (int) $id;
+    if ($source === 'ff') {
+        foreach (array('fajr_ff_odoo_', 'fajr_ff_odoo_tries_', 'fajr_ff_odoo_note_') as $key) {
+            delete_option($key . $id);
+        }
+        fajr_ff_send_payment($id);
+        $state = get_option('fajr_ff_odoo_' . $id);
+        $note = (string) get_option('fajr_ff_odoo_note_' . $id, '');
+        $label = 'Payment entry #' . $id;
+    } elseif ($source === 'wc' && function_exists('wc_get_order') && ($order = wc_get_order($id))) {
+        foreach (array('_fajr_odoo_status', '_fajr_odoo_tries', '_fajr_odoo_note') as $key) {
+            $order->delete_meta_data($key);
+        }
+        $order->save();
+        fajr_pay_send_order($id);
+        $order = wc_get_order($id);
+        $state = (string) $order->get_meta('_fajr_odoo_status');
+        $note = (string) $order->get_meta('_fajr_odoo_note');
+        $label = 'Order #' . $id;
+    } else {
+        return 'Payment not found.';
+    }
+    if ($state === 'done') {
+        return $label . ': recorded in Odoo as a draft for the accountant.';
+    }
+    if ($state === 'manual') {
+        return $label . ': NOT recorded (' . $note . '). Fix it (e.g. the student code in the entry) and send again, or record it by hand.';
+    }
+    return $label . ': Odoo not reached, it will be retried automatically.';
+}
+
+function fajr_pay_resend_action() {
+    if (!current_user_can('edit_users') || !check_admin_referer('fajr_pay_resend')) {
+        wp_die('Not allowed.');
+    }
+    $source = isset($_POST['source']) ? sanitize_key(wp_unslash($_POST['source'])) : '';
+    $message = fajr_pay_resend($source, isset($_POST['payment']) ? (int) $_POST['payment'] : 0);
+    $since = isset($_POST['pay_since']) ? fajr_pay_list_since(sanitize_text_field(wp_unslash($_POST['pay_since']))) : '';
+    wp_safe_redirect(admin_url('admin.php?page=fajr-portal&tab=odoo' . ($since ? '&pay_since=' . $since : '') . '&done=' . rawurlencode($message)));
+    exit;
+}
+add_action('admin_post_fajr_pay_resend', 'fajr_pay_resend_action');
+
+/** جدول الدفعات اللي ماتسجلتش (جوه تاب Odoo sync) */
+function fajr_pay_unrecorded_section() {
+    $since = fajr_pay_list_since(isset($_GET['pay_since']) ? sanitize_text_field(wp_unslash($_GET['pay_since'])) : '');
+    $items = fajr_pay_unrecorded($since);
+    echo '<h2>Payments not recorded in Odoo (' . count($items) . ')</h2>'
+        . '<p>Stripe payments (fees form ' . esc_html(implode(',', fajr_ff_payment_form_ids())) . ' and shop orders) since the date that are not '
+        . 'in Odoo yet (from ' . esc_html(FAJR_PAY_LIST_FROM) . ', when automatic recording started). "Send again" sends one to Odoo now; '
+        . 'a payment already in Odoo is not recorded twice. A payment rejected for a wrong student code: correct the code in the entry first.</p>'
+        . '<form method="get" style="margin-bottom:8px"><input type="hidden" name="page" value="fajr-portal"><input type="hidden" name="tab" value="odoo">'
+        . '<label>Since <input type="date" name="pay_since" value="' . esc_attr($since) . '"></label> <button class="button">Show</button></form>'
+        . '<table class="widefat striped"><thead><tr><th>Payment</th><th>Paid</th><th>Student code</th><th>Amount</th><th>Status</th><th></th></tr></thead><tbody>';
+    if (!$items) {
+        echo '<tr><td colspan="6">None: every payment since ' . esc_html($since) . ' is in Odoo.</td></tr>';
+    }
+    foreach ($items as $item) {
+        $link = $item['source'] === 'ff'
+            ? admin_url('admin.php?page=fluent_forms&route=entries&form_id=' . $item['form'] . '#/entries/' . $item['id'])
+            : admin_url('post.php?post=' . $item['id'] . '&action=edit');
+        echo '<tr><td><a href="' . esc_url($link) . '">' . ($item['source'] === 'ff' ? 'Entry #' : 'Order #') . (int) $item['id'] . '</a></td>'
+            . '<td>' . esc_html($item['date']) . '</td><td>' . esc_html($item['codes'] ? implode(', ', $item['codes']) : '—') . '</td>'
+            . '<td>' . esc_html(number_format((float) $item['amount'], 2) . ' ' . $item['currency']) . '</td>'
+            . '<td><b>' . esc_html($item['status']) . '</b><br><small>' . esc_html($item['why']) . '</small></td><td>'
+            . '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="display:inline">'
+            . '<input type="hidden" name="action" value="fajr_pay_resend"><input type="hidden" name="source" value="' . esc_attr($item['source']) . '">'
+            . '<input type="hidden" name="payment" value="' . (int) $item['id'] . '"><input type="hidden" name="pay_since" value="' . esc_attr($since) . '">'
+            . wp_nonce_field('fajr_pay_resend', '_wpnonce', true, false) . '<button class="button button-small">Send again</button></form></td></tr>';
+    }
+    echo '</tbody></table>';
 }
