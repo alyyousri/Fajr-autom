@@ -1157,6 +1157,9 @@ function fajr_odoo_sync_admin_tab() {
     if ($groups['waiting']) {
         echo '<p>' . $form('run', 'Process now (8)', 0, 'button button-primary') . '</p>';
     }
+    if (function_exists('fajr_pay_unrecorded_section')) {
+        fajr_pay_unrecorded_section(); // الدفعات اللي ماتسجلتش (payments-snippet.php، 1.16.0)
+    }
 
     echo '<h2>Check old registrations</h2><p>Sends every admission-form entry since the date to Odoo again. Students already in Odoo are '
         . 'left as they are; missing ones are created and get their code by email. A student whose email was changed in Odoo is not '
