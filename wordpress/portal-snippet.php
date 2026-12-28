@@ -1907,8 +1907,8 @@ add_filter('do_shortcode_tag', function ($output, $tag) {
 // فورم الدفع لأكتر من طالب (ولي أمر): كبسولات "Pay for" + مبلغ لكل طالب
 // =====================================================================
 // في Fluent Forms (فورم الدفع):
-//   - Checkbox اسمه pay_for، اختياراته قيمها 1..5 (العناوين بتتغير تلقائيًا لأسماء طلاب الحساب، والزيادة بتختفي)
-//   - Custom Payment Amount لكل خانة: amount_1 .. amount_5، كل واحد يظهر بشرط إن pay_for فيه رقمه
+//   - Checkbox اسمه pay_for، اختياراته قيمها 1..12 (العناوين بتتغير تلقائيًا لأسماء طلاب الحساب، والزيادة بتختفي)
+//   - Custom Payment Amount لكل خانة: amount_1 .. amount_12، كل واحد يظهر بشرط إن pay_for فيه رقمه
 // عند الإرسال بنحوّل الاختيارات لأكواد الطلاب ونحفظها في fajr_allocations، وسنيبت المدفوعات بيبعتها لـ Odoo كرصيد لكل طالب.
 if (!defined('FAJR_FF_PAY_FOR_FIELD')) {
     define('FAJR_FF_PAY_FOR_FIELD', 'pay_for');
@@ -1916,7 +1916,10 @@ if (!defined('FAJR_FF_PAY_FOR_FIELD')) {
 if (!defined('FAJR_FF_AMOUNT_PREFIX')) {
     define('FAJR_FF_AMOUNT_PREFIX', 'amount_');
 }
-//   - Dropdown لكل خانة: branch_1 .. branch_5 (الفرع اللي الدفعة رايحة له، إجباري)، يظهر بنفس شرط amount_N.
+if (!defined('FAJR_FF_MAX_SLOTS')) {
+    define('FAJR_FF_MAX_SLOTS', 12); // أقصى عدد طلاب في دفعة واحدة (خانات amount_N / branch_N / qp_code_N في الفورم)، 1.16.1
+}
+//   - Dropdown لكل خانة: branch_1 .. branch_12 (الفرع اللي الدفعة رايحة له، إجباري)، يظهر بنفس شرط amount_N.
 //     الاختيارات بتتملي تلقائيًا من القائمة دي (القيمة = كود الفرع اللي الخدمة بتفهمه)، فمش لازم تكتبها في الفورم.
 if (!defined('FAJR_FF_BRANCH_PREFIX')) {
     define('FAJR_FF_BRANCH_PREFIX', 'branch_');
@@ -2074,7 +2077,7 @@ function fajr_ff_allocations($formData) {
     $students = fajr_ff_account_students();
     $slots = array_unique(array_map('intval', (array) $formData[FAJR_FF_PAY_FOR_FIELD]));
     // مبلغ لطالب مش مختار كان هيتدفع من غير ما يتسجل لحد: نرفضه (لو شروط ظهور الخانات في الفورم ناقصة)
-    for ($slot = 1; $slot <= 10; $slot++) {
+    for ($slot = 1; $slot <= FAJR_FF_MAX_SLOTS; $slot++) {
         $raw = isset($formData[FAJR_FF_AMOUNT_PREFIX . $slot]) ? $formData[FAJR_FF_AMOUNT_PREFIX . $slot] : '';
         $raw = is_scalar($raw) ? str_replace(array(',', ' '), '', (string) $raw) : '';
         if (!in_array($slot, $slots, true) && is_numeric($raw) && (float) $raw > 0) {
@@ -2135,10 +2138,10 @@ if (!defined('FAJR_QP_FORM_IDS')) {
     define('FAJR_QP_FORM_IDS', '4,9');
 }
 if (!defined('FAJR_QP_CODE_PREFIX')) {
-    define('FAJR_QP_CODE_PREFIX', 'qp_code_'); // qp_code_1 .. qp_code_4، ومعاها amount_N و branch_N زي فورم 4
+    define('FAJR_QP_CODE_PREFIX', 'qp_code_'); // qp_code_1 .. qp_code_12، ومعاها amount_N و branch_N زي فورم 4
 }
 if (!defined('FAJR_QP_SLOTS')) {
-    define('FAJR_QP_SLOTS', 4);
+    define('FAJR_QP_SLOTS', FAJR_FF_MAX_SLOTS);
 }
 
 function fajr_qp_form($form) {

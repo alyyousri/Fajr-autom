@@ -40,7 +40,7 @@ BOOKS_CATEGORY = os.getenv("PAYMENT_BOOKS_CATEGORY", "كتب").strip() or "كت�
 # بادئة رقم الطلب في invoice_origin حسب المصدر
 SOURCES = {"woocommerce": "WC", "fluentforms": "FF"}
 KINDS = tuple(SALE_JOURNALS) + ("credit",)
-MAX_ALLOCATIONS = 10  # أقصى عدد طلاب في دفعة واحدة
+MAX_ALLOCATIONS = 12  # أقصى عدد طلاب في دفعة واحدة (زي FAJR_FF_MAX_SLOTS في البلجن)
 
 MAX_LINES = 100
 _CODE_RE = re.compile(r"^[\w\- \[\]؀-ۿ]{3,60}$")  # كود الطالب: حروف/أرقام/شرطة/مسافة وحروف عربية

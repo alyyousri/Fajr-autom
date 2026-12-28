@@ -401,6 +401,17 @@ class RecordCreditTests(unittest.TestCase):
         self.assertEqual(str(ctx.exception), "student_partner_in_company_1")
         self.assertEqual(self.odoo.created, [])
 
+    def test_up_to_12_students_in_one_payment(self):
+        # فورم الدفع بقى لحد 12 طالب (FAJR_FF_MAX_SLOTS في البلجن)
+        def payload(count):
+            data = copy.deepcopy(CREDIT)
+            data["allocations"] = [{"student_code": f"FM-2026-NCR-{i:06d}", "amount": 10, "branch": "NCR"} for i in range(1, count + 1)]
+            data["total"], data["fee"] = 10 * count, 0
+            return data
+        self.assertEqual(len(PS.parse_payment(payload(12))["allocations"]), 12)
+        with self.assertRaises(PS.PaymentInputError):
+            PS.parse_payment(payload(13))
+
     def test_bad_credit_payloads(self):
         for change in ({"allocations": []}, {"allocations": [{"student_code": "C-123", "amount": 0}]},
                        {"allocations": [CREDIT["allocations"][0], CREDIT["allocations"][0]]},

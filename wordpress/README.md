@@ -362,15 +362,15 @@ Nasr City transfers only the net to the branch, and the branch entry completes t
 if Stripe took less). Stripe not reachable: the full amount, with the warning `stripe_net_unavailable`.
 
 In Fluent Forms (form 4):
-1. Checkbox field, *Name Attribute* `pay_for`, options with **values** `1`, `2`, `3`, `4`, `5` (any labels: the
+1. Checkbox field, *Name Attribute* `pay_for`, options with **values** `1` … `12` (any labels: the
    plugin replaces them with the account's students' names and hides options without a student).
-2. Five *Custom Payment Amount* fields named `amount_1` … `amount_5`; each with conditional logic
+2. Twelve *Custom Payment Amount* fields named `amount_1` … `amount_12` (`FAJR_FF_MAX_SLOTS`, 12 since plugin 1.16.1); each with conditional logic
    *show if `pay_for` contains `1`* (… `2`, …). Their labels become "Amount for <name>".
-3. Five *Dropdown* fields named `branch_1` … `branch_5`, each with the same condition as its `amount_N`. Options
+3. Twelve *Dropdown* fields named `branch_1` … `branch_12`, each with the same condition as its `amount_N`. Options
    can be anything: the plugin fills them (Nasr City, Hay El Thamen, Dokki, Maadi, Online) and requires a choice.
    Since plugin 1.3.2 the branch in the student's code (else the branch in Odoo) is pre-selected with the note
    "Your branch on record: …"; the payer can change it.
-4. The online fee field (`custom-payment-amount_1`): calculation = 2.5 % of `amount_1 + … + amount_5`.
+4. The online fee field (`custom-payment-amount_1`): calculation = 2.5 % of `amount_1 + … + amount_12`.
 5. Name and email: not needed after login. Name: a *Hidden* field with the value `{user.display_name}`. Email: keep a
    real *Email* field (Payment Settings require one) with *Default Value* `{user.user_email}` and *Container Class*
    `fajr-hidden`: the plugin hides any field with that class, and its value is still submitted.
@@ -386,7 +386,7 @@ Since plugin 1.4.0 payments from form **9** are recorded too (`FAJR_FF_PAYMENT_F
 from its *Student ID* field (`student`); the serial alone (e.g. `037699`) is enough. The form has no branch field,
 so the branch in the student's code is used (warning `branch_from_code` for the accountant).
 
-### Quick pay (plugin 1.7.0): one payment form, with or without login, up to 4 students
+### Quick pay (plugin 1.7.0): one payment form, with or without login, up to 12 students (4 before 1.16.1)
 Add the code fields below to **form 4** and it becomes one form for everyone (`FAJR_QP_FORM_IDS`, default `4,9`;
 a form switches only once it really has a `qp_code_1` field, checked every 5 minutes):
 
@@ -395,14 +395,14 @@ a form switches only once it really has a `qp_code_1` field, checked every 5 min
   page no longer forces login; a short note above the form offers to log in instead.
 
 Show `amount_N` / `branch_N` when **any** of: `pay_for` contains `N`, or `qp_code_N` is not empty (Fluent Forms
-conditional logic, "any"). Slots 2–4 of the codes behind a checkbox such as `qp_more_2` (any `qp_` field is hidden for
+conditional logic, "any"). Slots 2–12 of the codes behind a checkbox such as `qp_more_2` … `qp_more_12` (any `qp_` field is hidden for
 logged-in students).
 
 | Field name | Type | Notes |
 |---|---|---|
-| `qp_code_1` … `qp_code_4` | Text | student code or its number. Slots 2–4 shown with a conditional "Add another student" |
-| `amount_1` … `amount_4` | Custom payment amount | one per slot, same names as form 4 |
-| `branch_1` … `branch_4` | Dropdown | options filled by the plugin; pre-selected from the code, changeable |
+| `qp_code_1` … `qp_code_12` | Text | student code or its number. Slots 2–12 shown with a conditional "Add another student" |
+| `amount_1` … `amount_12` | Custom payment amount | one per slot, same names as form 4 |
+| `branch_1` … `branch_12` | Dropdown | options filled by the plugin; pre-selected from the code, changeable |
 | `payment_details` | Hidden | filled on submit (push it to Stripe as on form 4) |
 | online fee | Custom payment (calculated) | e.g. `({payment.amount_1} + {payment.amount_2} + …) * 0.025` |
 
