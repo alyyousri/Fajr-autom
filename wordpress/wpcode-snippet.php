@@ -506,7 +506,7 @@ add_action('fluentform_submission_inserted', 'fajr_entry_register_online', 25, 3
  * ولو ماتقريتش، مفيش حاجة بتتغير والطالب بيكتب زي الأول. الصورة مابتتحفظش في الخدمة.
  * ===================================================================== */
 if (!defined('FAJR_OCR_URL')) {
-    define('FAJR_OCR_URL', ''); // مثلا https://fajr-ocr.onrender.com (فاضي = الميزة مقفولة)
+    define('FAJR_OCR_URL', ''); // مثلاً http://127.0.0.1:8100 (الخدمة على سيرفر الموقع)؛ فارغ = الميزة معطلة
 }
 if (!defined('FAJR_PASSPORT_FIELD')) {
     define('FAJR_PASSPORT_FIELD', 'Passport_Copy');
@@ -537,13 +537,23 @@ function fajr_passport_ajax() {
         wp_send_json(array('status' => 'limit')); // 10 صور في الساعة لكل زائر
     }
     set_transient($key, $count + 1, HOUR_IN_SECONDS);
-    $data = isset($_POST['data']) ? preg_replace('/^data:[^,]*,/', '', (string) wp_unslash($_POST['data'])) : '';
-    $name = isset($_POST['name']) ? sanitize_file_name(wp_unslash($_POST['name'])) : 'passport.jpg';
+    $upload = isset($_FILES['file']) && is_array($_FILES['file']) ? $_FILES['file'] : null;
+    if ($upload && (int) $upload['error'] === UPLOAD_ERR_OK && is_uploaded_file($upload['tmp_name'])
+        && (int) $upload['size'] > 0 && (int) $upload['size'] <= 9 * 1024 * 1024) {
+        // الطريقة الحالية (1.15.4): الصورة ملف مرفوع، ويحولها الخادم إلى base64 لخدمة القراءة
+        $data = base64_encode((string) file_get_contents($upload['tmp_name']));
+        $name = sanitize_file_name((string) $upload['name']);
+    } else {
+        // صفحات حُفظت في الكاش قبل 1.15.4 ما زالت ترسل الصورة نصاً base64 في الحقل data
+        $data = isset($_POST['data']) ? preg_replace('/^data:[^,]*,/', '', (string) wp_unslash($_POST['data'])) : '';
+        $name = isset($_POST['name']) ? sanitize_file_name(wp_unslash($_POST['name'])) : 'passport.jpg';
+    }
+    $name = $name !== '' ? $name : 'passport.jpg';
     if ($data === '' || strlen($data) > 12 * 1024 * 1024 || base64_decode($data, true) === false) {
         wp_send_json(array('status' => 'unreadable'));
     }
     $response = wp_remote_post(rtrim(FAJR_OCR_URL, '/') . '/read', array(
-        'timeout' => 75, // الخدمة المجانية ممكن تكون نايمة (دقيقة تقريبا)
+        'timeout' => 45, // الخدمة على سيرفر الموقع لا تنام، والقراءة نحو 5 ثوانٍ؛ مهلة أقصر لا تحجز عمليات PHP (1.15.6)
         'headers' => array('Content-Type' => 'application/json', 'X-Webhook-Token' => FAJR_WEBHOOK_SECRET),
         'body' => wp_json_encode(array('data' => $data, 'name' => $name)),
         'data_format' => 'body',
@@ -562,19 +572,28 @@ function fajr_passport_ajax() {
 add_action('wp_ajax_fajr_passport_read', 'fajr_passport_ajax');
 add_action('wp_ajax_nopriv_fajr_passport_read', 'fajr_passport_ajax');
 
+/**
+ * هل خدمة القراءة على سيرفر الموقع نفسه (1.15.5، 2026-12-26)؟ عندئذ لا يراها متصفح الطالب، ولا توقظها الصفحة
+ * لأنها لا تنام. مثال wp-config: define('FAJR_OCR_URL', 'http://127.0.0.1:8100');
+ */
+function fajr_ocr_is_local() {
+    $host = strtolower((string) parse_url((string) FAJR_OCR_URL, PHP_URL_HOST));
+    return in_array($host, array('127.0.0.1', 'localhost', '::1', '[::1]'), true);
+}
+
 function fajr_passport_script() {
     if (empty($GLOBALS['fajr_passport_on_page']) || FAJR_OCR_URL === '') {
         return;
     }
     $config = array(
         'ajax' => admin_url('admin-ajax.php'), 'nonce' => wp_create_nonce('fajr_passport'),
-        'ocr' => rtrim(FAJR_OCR_URL, '/'), 'field' => FAJR_PASSPORT_FIELD,
+        'ocr' => fajr_ocr_is_local() ? '' : rtrim(FAJR_OCR_URL, '/'), 'field' => FAJR_PASSPORT_FIELD,
     );
     ?>
 <script>
 (function(){
 var C=<?php echo wp_json_encode($config); ?>;
-try{fetch(C.ocr+'/health',{mode:'no-cors'}).catch(function(){});}catch(e){} // تصحية الخدمة المجانية
+if(C.ocr){try{fetch(C.ocr+'/health',{mode:'no-cors'}).catch(function(){});}catch(e){}} // إيقاظ خدمة Render النائمة (لا يلزم للخدمة المحلية)
 function q(form,name){return form.querySelector('[name="'+name+'"]');}
 // Fluent Forms يستبدل حقل الملف بعد رفعه، فتُحفظ مجموعة الحقل عند الاختيار، ويُعاد البحث عنها في الاستمارة إن انفصلت عن الصفحة
 function groupOf(input){return input.closest('.ff-el-group')||input.parentNode;}
@@ -592,22 +611,23 @@ function setSex(form,sex){if(!sex)return 0;var radios=form.querySelectorAll('inp
  for(var i=0;i<radios.length;i++){if(radios[i].checked)return 0;}
  for(i=0;i<radios.length;i++){if(radios[i].value.toLowerCase()===sex.toLowerCase()){radios[i].checked=true;mark(radios[i]);return 1;}}return 0;}
 function shrink(file,done){
- if(file.type==='application/pdf'){if(file.size>8*1024*1024)return done(null);var r=new FileReader();r.onload=function(){done(r.result)};r.readAsDataURL(file);return;}
+ // تُرسل الصورة ملفاً لا نصاً (1.15.4): ModSecurity في الخادم يرفض أي طلب نصي فوق 1 ميجا بالرد 413، ونص base64 أكبر من الملف بالثلث
+ if(file.type==='application/pdf'){return done(file.size>8*1024*1024?null:file);}
  if(!/^image\//.test(file.type))return done(null);
  var img=new Image(),url=URL.createObjectURL(file);
  img.onload=function(){var s=Math.min(1,1600/Math.max(img.width,img.height)),c=document.createElement('canvas');
   c.width=Math.round(img.width*s);c.height=Math.round(img.height*s);c.getContext('2d').drawImage(img,0,0,c.width,c.height);
-  URL.revokeObjectURL(url);done(c.toDataURL('image/jpeg',0.92));};
+  URL.revokeObjectURL(url);c.toBlob(function(b){done(b);},'image/jpeg',0.92);};
  img.onerror=function(){done(null)};img.src=url;}
 document.addEventListener('change',function(ev){
  var input=ev.target;if(!input||input.type!=='file'||(input.name||'').replace('[]','')!==C.field||!input.files||!input.files[0])return;
  var form=input.closest('form'),file=input.files[0];if(!form)return;
  var at={form:form,box:groupOf(input)};
  note(at,'Reading your passport… this can take up to a minute.');
- shrink(file,function(data){
-  if(!data){note(at,'We could not read this file automatically. Please type your details below.',false);return;}
+ shrink(file,function(blob){
+  if(!blob){note(at,'We could not read this file automatically. Please type your details below.',false);return;}
   var body=new FormData();body.append('action','fajr_passport_read');body.append('nonce',C.nonce);
-  body.append('name',file.type==='application/pdf'?'passport.pdf':'passport.jpg');body.append('data',data);
+  body.append('file',blob,file.type==='application/pdf'?'passport.pdf':'passport.jpg');
   fetch(C.ajax,{method:'POST',body:body,credentials:'same-origin'}).then(function(r){return r.json()}).then(function(res){
    if(!res||res.status!=='ok'){note(at,'We could not read the passport automatically. Please type your details below.',false);return;}
    var n=setText(form,'passport_no',res.number)+setDate(form,'passport_expiry',res.expiry_date)+setDate(form,'datetime_1',res.birth_date)
@@ -700,6 +720,72 @@ scan();new MutationObserver(scan).observe(document.body,{childList:true,subtree:
     <?php
 }
 add_action('wp_footer', 'fajr_camera_script', 31);
+
+/* =====================================================================
+ * تصغير الصور قبل رفعها (1.15.3، 2026-12-26)
+ * يرفض خادم الموقع أي ملف أكبر من حد PHP للرفع (2 ميجا وقت كتابة هذا)، مع أن حد خانات Fluent Forms 10 ميجا،
+ * فيصل الملف فارغاً وتظهر رسالة مضللة: "The personal_photo field is required". وصور كاميرا الهاتف 3 ميجا أو أكثر.
+ * لذلك تُصغَّر الصورة في المتصفح قبل أن يرفعها Fluent Forms (أطول ضلع 2000 بكسل، JPEG)، حتى تصير دون الحد.
+ * الحد يُقرأ من wp_max_upload_size()، فإن رُفع حد الخادم لاحقاً لم تُصغَّر إلا الصور التي تتجاوزه.
+ * الملف الذي لا يمكن تصغيره (PDF كبير، أو صورة لا يفتحها المتصفح مثل HEIC) يُرفض برسالة واضحة بحجمه وبالحد.
+ * ===================================================================== */
+if (!defined('FAJR_SHRINK_FIELDS')) {
+    define('FAJR_SHRINK_FIELDS', 'personal_photo,Passport_Copy');
+}
+
+function fajr_shrink_script() {
+    if (empty($GLOBALS['fajr_passport_on_page'])) {
+        return;
+    }
+    $fields = array_values(array_filter(array_map('trim', explode(',', (string) FAJR_SHRINK_FIELDS)), function ($field) {
+        return (bool) preg_match('/^[A-Za-z0-9_\-]+$/', $field);
+    }));
+    if (!$fields) {
+        return;
+    }
+    $limit = (int) wp_max_upload_size();
+    $config = array('fields' => $fields, 'limit' => $limit > 0 ? $limit : 2 * 1024 * 1024);
+    ?>
+<script>
+(function(){
+var C=<?php echo wp_json_encode($config); ?>,target=Math.floor(C.limit*0.9),passing=false;
+function mb(n){return (n/1048576).toFixed(1)+' MB';}
+function say(input,text){var box=input.closest('.ff-el-group')||input.parentNode,n=box.querySelector('.fajr-size-note');
+ if(!text){if(n)n.remove();return;}
+ if(!n){n=document.createElement('div');n.className='fajr-size-note';n.style.cssText='margin-top:6px;font-size:14px;color:#b32d2e';box.appendChild(n);}
+ n.textContent=text;}
+function draw(img,side,quality,done){
+ var s=Math.min(1,side/Math.max(img.width,img.height)),c=document.createElement('canvas');
+ c.width=Math.max(1,Math.round(img.width*s));c.height=Math.max(1,Math.round(img.height*s));
+ var x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(img,0,0,c.width,c.height);
+ c.toBlob(function(b){done(b);},'image/jpeg',quality);}
+function shrink(file,done){
+ var img=new Image(),url=URL.createObjectURL(file),steps=[[2000,0.85],[1600,0.8],[1280,0.75]];
+ img.onload=function(){var i=0;(function next(){draw(img,steps[i][0],steps[i][1],function(b){
+   if(b&&b.size<=target){URL.revokeObjectURL(url);return done(b);}
+   if(++i<steps.length)return next();URL.revokeObjectURL(url);done(null);});})();};
+ img.onerror=function(){URL.revokeObjectURL(url);done(null);};img.src=url;}
+function pass(input,file){try{var dt=new DataTransfer();dt.items.add(file);input.files=dt.files;}catch(e){return false;}
+ passing=true;try{input.dispatchEvent(new Event('change',{bubbles:true}));}finally{passing=false;}return true;}
+// على window وفي مرحلة الالتقاط: يسبق Fluent Forms وقارئ الجواز، فيصلهما الملف المصغَّر وحده
+window.addEventListener('change',function(ev){
+ var input=ev.target;if(passing||!input||input.type!=='file'||!input.files||!input.files[0])return;
+ if(C.fields.indexOf((input.name||'').replace('[]',''))<0)return;
+ var file=input.files[0];say(input,'');if(file.size<=C.limit)return;
+ ev.stopImmediatePropagation();
+ var tooBig='This file is '+mb(file.size)+'; the largest file we can receive is '+mb(C.limit)+'. Please choose a smaller file or take a photo with the button.';
+ if(!/^image\//.test(file.type)||/gif$/.test(file.type)){input.value='';say(input,tooBig);return;}
+ shrink(file,function(blob){
+  if(!blob){input.value='';say(input,tooBig);return;}
+  var name=(file.name||'photo').replace(/\.[^.]*$/,'')+'.jpg';
+  if(!pass(input,new File([blob],name,{type:'image/jpeg',lastModified:Date.now()}))){input.value='';say(input,tooBig);}
+ });
+},true);
+})();
+</script>
+    <?php
+}
+add_action('wp_footer', 'fajr_shrink_script', 29);
 
 /* =====================================================================
  * Odoo sync: طابور إعادة إنشاء الطالب في Odoo (2026-12-21)

@@ -287,6 +287,25 @@ class PassportReadTests(unittest.TestCase):
         self.assertEqual(out[1]["url"], "https://ocr.test/read")
         self.assertEqual(out[1]["body"], {"data": "aW1n", "name": "p.jpg"})
 
+    def test_wordpress_waits_45_seconds_for_the_local_service(self):
+        with open(SNIPPET, encoding="utf-8") as handle:
+            text = handle.read()
+        call = text[text.index("FAJR_OCR_URL, '/') . '/read'"):]
+        self.assertIn("'timeout' => 45,", call[:300])               # كانت 75 لإيقاظ Render
+
+    def test_render_no_longer_runs_the_reader(self):
+        with open(os.path.join(ROOT, "render.yaml"), encoding="utf-8") as handle:
+            self.assertNotIn("name: fajr-ocr", handle.read())
+
+    def test_local_service_is_not_woken_from_the_browser(self):
+        script = ("function admin_url($p = '') { return $p; } function wp_create_nonce($a) { return 'n'; }"
+                  " $GLOBALS['fajr_passport_on_page'] = true; ob_start(); fajr_passport_script(); out(ob_get_clean());")
+        local = self.run_php(script, ocr="http://127.0.0.1:8100")[0]
+        self.assertIn('"ocr":""', local)                  # متصفح الطالب لا يرى عنوان الخدمة المحلية
+        self.assertIn("if(C.ocr){", local)
+        remote = self.run_php(script, ocr="https://fajr-ocr.onrender.com")[0]
+        self.assertIn('"ocr":"https:\\/\\/fajr-ocr.onrender.com"', remote)
+
     def test_unreadable_limit_and_off(self):
         out = self.run_php(
             "$_SERVER['REMOTE_ADDR'] = '1.2.3.4'; $_POST = array('data' => base64_encode('img'), 'name' => 'p.jpg');"
@@ -321,7 +340,8 @@ const input = group.appendChild(new El('input', {type: 'file', name: 'Passport_C
 input.files = [{type: 'application/pdf', size: 10}];
 const number = form.appendChild(new El('input', {name: 'passport_no'}));
 let answer, afterChange;
-const sandbox = { document, console, Event: function () {}, FormData: function () { this.append = () => {}; },
+const sent = [];
+const sandbox = { document, console, Event: function () {}, FormData: function () { this.append = (k, v, n) => sent.push([k, typeof v === 'object' ? 'blob' : v, n || null]); },
   FileReader: function () { this.readAsDataURL = () => { this.result = 'data:application/pdf;base64,eA=='; this.onload(); }; },
   fetch: (url) => url.includes('/health') ? Promise.resolve() : Promise.resolve({json: () => answer}) };
 vm.runInNewContext(SCRIPT, sandbox);
@@ -341,6 +361,7 @@ function run(res, change) {
   out.push(await run({status: 'unreadable'}, () => group.removeChild(input)));
   out.push(await run({status: 'ok', number: 'X1'}, () => {                               // استبدال المجموعة كلها
     form.removeChild(group); group = form.appendChild(new El('div', {'class': 'ff-el-group', 'data-name': 'Passport_Copy'})); }));
+  out.push(sent.filter(x => x[0] !== 'nonce'));
   console.log(JSON.stringify(out));
 })();
 """
@@ -361,7 +382,10 @@ class PassportNoteTests(unittest.TestCase):
         result = subprocess.run(["node", "-e", "const SCRIPT = " + json.dumps(script) + ";\n" + PASSPORT_DOM],
                                 capture_output=True, text=True, timeout=30)
         self.assertEqual(result.returncode, 0, result.stderr)
-        filled, failed, regrouped = json.loads(result.stdout)
+        filled, failed, regrouped, sent = json.loads(result.stdout)
+        # الصورة تُرسل ملفاً (multipart) لا نصاً base64: ModSecurity يرفض الطلب النصي فوق 1 ميجا
+        self.assertEqual(sent[:2], [["action", "fajr_passport_read", None], ["file", "blob", "passport.pdf"]])
+        self.assertNotIn("data", [k for k, _v, _n in sent])
         self.assertTrue(filled["before"].startswith("Reading your passport"))
         self.assertTrue(filled["text"].startswith("✔ We filled 1 field(s)"), filled)
         self.assertEqual((filled["color"], filled["inPage"], filled["number"]), ("#1e7d32", True, "L898902C3"))
@@ -403,3 +427,141 @@ class CameraButtonTests(unittest.TestCase):
         out = self.run_php("$GLOBALS['fajr_passport_on_page'] = true; ob_start(); fajr_camera_script(); out(ob_get_clean());")
         self.assertIn('"Passport_Copy":"environment"', out[0])
         self.assertIn('"personal_photo":"user"', out[0])
+
+
+SHRINK_PAGE = r"""
+const { chromium } = require('playwright');
+(async () => {
+  const b = await chromium.launch(); const p = await b.newPage();
+  await p.setContent('<form><div class="ff-el-group"><input type="file" name="personal_photo[]"></div>'
+    + '<div class="ff-el-group"><input type="file" name="other"></div></form>');
+  await p.evaluate(() => { window.got = []; document.querySelectorAll('input[type=file]').forEach(i =>
+    i.addEventListener('change', () => window.got.push([i.name, i.files[0] ? i.files[0].type : '', i.files[0] ? i.files[0].size : 0]))); });
+  await p.addScriptTag({content: SCRIPT});
+  const run = (name, make) => p.evaluate(async ([name, make]) => {
+    window.got = []; const input = document.querySelector('[name="' + name + '"]');
+    const file = await (new Function('return (' + make + ')()'))();
+    const dt = new DataTransfer(); dt.items.add(file); input.files = dt.files;
+    input.dispatchEvent(new Event('change', {bubbles: true}));
+    await new Promise(r => setTimeout(r, 3000));
+    const note = input.closest('.ff-el-group').querySelector('.fajr-size-note');
+    return {got: window.got, note: note ? note.textContent : '', left: input.files.length, size: file.size};
+  }, [name, make.toString()]);
+  const noise = async () => { const c = document.createElement('canvas'); c.width = c.height = 2600;
+    const x = c.getContext('2d'), d = x.createImageData(2600, 2600);
+    for (let i = 0; i < d.data.length; i++) d.data[i] = (i % 4 === 3) ? 255 : Math.random() * 255;
+    x.putImageData(d, 0, 0); const blob = await new Promise(r => c.toBlob(r, 'image/png'));
+    return new File([blob], 'camera.png', {type: 'image/png'}); };
+  const out = {
+    big: await run('personal_photo[]', noise),
+    pdf: await run('personal_photo[]', async () => new File([new Uint8Array(3 * 1048576)], 'scan.pdf', {type: 'application/pdf'})),
+    small: await run('personal_photo[]', async () => new File([new Uint8Array(1000)], 'small.jpg', {type: 'image/jpeg'})),
+    other: await run('other', noise),
+  };
+  console.log(JSON.stringify(out)); await b.close();
+})();
+"""
+
+
+def _has_playwright():
+    if not shutil.which("node"):
+        return False
+    return subprocess.run(["node", "-e", "require('playwright')"], capture_output=True).returncode == 0
+
+
+@unittest.skipUnless(_has_playwright(), "node with playwright is not installed")
+class ShrinkUploadTests(unittest.TestCase):
+    """الصورة الأكبر من حد الرفع في الخادم تُصغَّر في المتصفح قبل أن يرفعها Fluent Forms"""
+
+    def test_large_photo_is_shrunk_and_unshrinkable_file_is_refused(self):
+        with open(SNIPPET, encoding="utf-8") as handle:
+            text = handle.read()
+        start = text.index("<script>", text.index("function fajr_shrink_script"))
+        script = text[start + len("<script>"):text.index("</script>", start)]
+        limit = 2 * 1024 * 1024
+        script = script.replace("<?php echo wp_json_encode($config); ?>",
+                                json.dumps({"fields": ["personal_photo", "Passport_Copy"], "limit": limit}))
+        self.assertNotIn("<?php", script)
+        result = subprocess.run(["node", "-e", "const SCRIPT = " + json.dumps(script) + ";\n" + SHRINK_PAGE],
+                                capture_output=True, text=True, timeout=120)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        out = json.loads(result.stdout.strip().splitlines()[-1])
+        big = out["big"]
+        self.assertGreater(big["size"], limit)
+        self.assertEqual(len(big["got"]), 1, big)                      # يصل حدث واحد فقط، بالملف المصغَّر
+        name, kind, size = big["got"][0]
+        self.assertEqual((name, kind), ("personal_photo[]", "image/jpeg"))
+        self.assertLessEqual(size, limit * 0.9)
+        self.assertEqual(big["note"], "")
+        self.assertEqual(out["pdf"]["got"], [])                         # لا يصل إلى Fluent Forms
+        self.assertEqual(out["pdf"]["left"], 0)
+        self.assertIn("3.0 MB", out["pdf"]["note"])
+        self.assertIn("2.0 MB", out["pdf"]["note"])
+        self.assertEqual(out["small"]["got"], [["personal_photo[]", "image/jpeg", 1000]])
+        self.assertEqual(out["other"]["got"][0][1], "image/png")        # خانة غير مدرجة: لا تُمس
+
+
+@unittest.skipUnless(shutil.which("php") and shutil.which("curl"), "php or curl is not installed")
+class PassportUploadTests(unittest.TestCase):
+    """الصورة المرسلة ملفاً مرفوعاً (multipart) تصل إلى خدمة القراءة نصاً base64، كما كان الحقل data القديم"""
+
+    def test_uploaded_file_is_forwarded(self):
+        import socket
+        import time
+        prelude = ("define('FAJR_OCR_URL', 'https://ocr.test');\n"
+                   "function check_ajax_referer($a, $k) { return true; }\n"
+                   "function sanitize_file_name($v) { return preg_replace('/[^A-Za-z0-9._-]/', '', $v); }\n"
+                   "function wp_unslash($v) { return $v; }\n"
+                   "function wp_send_json($v) { echo json_encode(array('answer' => $v, 'posts' => $GLOBALS['posts'])); exit; }\n"
+                   "$GLOBALS['replies'][] = array(200, array('status' => 'ok', 'number' => 'L898902C3'));\n")
+        with tempfile.TemporaryDirectory() as tmp:
+            router = os.path.join(tmp, "router.php")
+            with open(router, "w", encoding="utf-8") as handle:
+                handle.write(STUBS + prelude + f"require {SNIPPET!r};\n$_SERVER['REMOTE_ADDR'] = '1.2.3.4'; fajr_passport_ajax();\n")
+            image = os.path.join(tmp, "p.jpg")
+            with open(image, "wb") as handle:
+                handle.write(b"\xff\xd8jpeg-bytes" * 100)
+            with socket.socket() as sock:
+                sock.bind(("127.0.0.1", 0))
+                port = sock.getsockname()[1]
+            server = subprocess.Popen(["php", "-S", f"127.0.0.1:{port}", router], cwd=tmp,
+                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            try:
+                for _ in range(50):
+                    try:
+                        socket.create_connection(("127.0.0.1", port), timeout=0.2).close()
+                        break
+                    except OSError:
+                        time.sleep(0.1)
+                result = subprocess.run(["curl", "-s", "--noproxy", "*", "-F", "action=fajr_passport_read", "-F", "nonce=n",
+                                         "-F", f"file=@{image};filename=passport.jpg;type=image/jpeg", f"http://127.0.0.1:{port}/"],
+                                        capture_output=True, text=True, timeout=30)
+            finally:
+                server.terminate()
+                server.wait(timeout=10)
+        out = json.loads(result.stdout)
+        self.assertEqual(out["answer"]["status"], "ok")
+        import base64
+        self.assertEqual(out["posts"][0]["body"], {"data": base64.b64encode(b"\xff\xd8jpeg-bytes" * 100).decode(), "name": "passport.jpg"})
+
+
+class OcrDeployFilesTests(unittest.TestCase):
+    """ملفات تثبيت خدمة قراءة الجواز على سيرفر المركز: محلية فقط، وبحدود الذاكرة والمعالج"""
+
+    def test_service_is_local_and_limited(self):
+        with open(os.path.join(ROOT, "ocr", "deploy", "fajr-ocr.service"), encoding="utf-8") as handle:
+            unit = handle.read()
+        self.assertIn("--bind 127.0.0.1:8100 --workers 1", unit)
+        for line in ("MemoryMax=700M", "MemoryLimit=700M", "CPUQuota=100%", "User=fajrocr", "ProtectSystem=strict",
+                     "EnvironmentFile=/etc/fajr-ocr.env"):
+            self.assertIn(line, unit)
+
+    @unittest.skipUnless(shutil.which("bash"), "bash is not installed")
+    def test_install_script_parses_and_keeps_the_secret_out(self):
+        path = os.path.join(ROOT, "ocr", "deploy", "install.sh")
+        self.assertEqual(subprocess.run(["bash", "-n", path]).returncode, 0)
+        with open(path, encoding="utf-8") as handle:
+            text = handle.read()
+        self.assertIn('chmod 600 "$ENV_FILE"', text)
+        self.assertNotIn("echo $WEBHOOK_SECRET", text)
+        self.assertIn("http://127.0.0.1:$PORT/health", text)

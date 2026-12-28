@@ -43,6 +43,21 @@ into the plugin (`wpcode-snippet.php` → `includes/registration.php`, `portal-s
   the gallery and files. The photo goes into the same upload field, so Fluent Forms uploads it and the passport
   autofill runs as usual.
 
+## Photos shrunk before upload (plugin 1.15.3)
+
+The web server drops any upload larger than PHP's limit (2 MB on 2026-12-26, read from `wp_max_upload_size()`), although the
+Fluent Forms fields allow 10 MB: the file then arrives empty and the student sees a misleading "The personal_photo field is
+required". Phone camera photos are usually 3 MB or more. So for `personal_photo` and `Passport_Copy` (`FAJR_SHRINK_FIELDS`;
+`''` turns it off) the page shrinks an image above the limit in the browser before Fluent Forms uploads it (longest side
+2000 px, JPEG, under 90% of the limit), and the passport reader gets the same smaller file. A file that cannot be shrunk
+(a PDF over the limit, or a photo format the browser cannot open, such as HEIC on some Android phones) is refused at once
+with its size and the limit. Raising `upload_max_filesize` and `post_max_size` on the server is still worth doing for PDFs (done on
+2026-12-26: 12 MB / 16 MB in `public_html/.user.ini`).
+
+Since 1.15.4 the passport reader sends the image to `admin-ajax.php` as an uploaded file (multipart), not as base64 text:
+the server's ModSecurity refuses a request whose non-file data is over 1 MB (413), and base64 is a third larger than the
+file. WordPress turns the file into base64 for the reading service; the old `data` field still works for cached pages.
+
 ## Payment retries cover a night (plugin 1.15.0)
 
 When Odoo cannot be reached while a payment is recorded (the Odoo server stops for hours at night), the plugin retries
@@ -62,13 +77,14 @@ in Odoo is not recorded twice. The list starts at most 60 days back (`FAJR_PAY_L
 
 When a student uploads the passport copy (`Passport_Copy`) on the admission form or form 8, the page shrinks the image
 (max 1600 px; a PDF up to 8 MB is sent as is) and sends it through `admin-ajax.php` (`fajr_passport_read`, nonce, 10 per
-visitor per hour) to the free reading service `fajr-ocr` (`FAJR_OCR_URL` in wp-config, e.g. `https://fajr-ocr.onrender.com`;
+visitor per hour) to the reading service `fajr-ocr` on the site's own server (`FAJR_OCR_URL` in wp-config: `http://127.0.0.1:8100`;
 empty = off). If the passport's two machine-readable lines are read **and their check digits are right**, the empty
 fields are filled and highlighted for the student to check: `passport_no`, `passport_expiry`, `datetime_1` (birth date),
 `input_radio` (gender), and the name (`names[first_name]` / `names[last_name]`, a suggestion only: the name has no check
 digit). Fields the student already typed are never overwritten. If the passport cannot be read, nothing changes and the
 student types the details. The passport number and expiry the student confirms go to Odoo (`passport_no`,
-`passport_expiry_date`). The page wakes the free service when it opens (it sleeps after 15 minutes).
+`passport_expiry_date`). WordPress waits at most 45 s for a read (plugin 1.15.6); with a remote service address the page
+also wakes the service when it opens.
 
 Under the Passport Copy field the student sees "Reading your passport…", then a green "✔ We filled N field(s)…" or a red
 "We could not read…". Fluent Forms replaces the file input after its upload, so the script keeps the field's group from
