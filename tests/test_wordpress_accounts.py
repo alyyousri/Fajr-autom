@@ -538,6 +538,29 @@ class WordPressAccountTests(unittest.TestCase):
             "$GLOBALS['meta'][7]['fajr_students_at'] = time();\n"
             f"require {snippet!r};\n$form = (object) array('id' => 4);\n" + body)["meta"]
 
+    def test_quick_pay_reads_up_to_12_codes(self):
+        # فورم 4 بقى لحد 12 طالب: كود الطالب الـ 12 ومبلغه بيتسجلوا (قبل 1.16.1 كان بيقرا 4 بس)
+        snippet = os.path.join(ROOT, "wordpress", "portal-snippet.php")
+        found = {"status": "ok", "code": "FM-2026-DOK-000456", "name": "O*** H***", "branch": "DOK"}
+        out = self.run_php(
+            "function wp_login_url($r) { return 'https://fajr.com/wp-login.php'; } function wp_unslash($v) { return $v; }\n"
+            "function esc_url_raw($u) { return $u; }\n"
+            "$GLOBALS['logged_in'] = false;\n"
+            "$GLOBALS['tr']['fajr_qp_fields_4'] = 'yes';\n"
+            f"$GLOBALS['tr']['fajr_qp_' . md5('000456')] = json_decode({json.dumps(json.dumps(found))}, true);\n"
+            f"require {snippet!r};\n"
+            "$form = (object) array('id' => 4);\n"
+            "$data = array('qp_code_1' => '', 'amount_1' => '', 'qp_code_12' => '000456', 'amount_12' => '75', 'branch_12' => 'DOK');\n"
+            "$GLOBALS['meta']['quick'] = $fajr_qp_validate(array(), $data, $form, array());\n"
+            "$GLOBALS['meta']['stored'] = $fajr_qp_store($data, 4);\n"
+            "$GLOBALS['meta']['slots'] = array(FAJR_QP_SLOTS, FAJR_FF_MAX_SLOTS);\n"
+        )
+        meta = out["meta"]
+        self.assertEqual(meta["slots"], [12, 12])
+        self.assertEqual(meta["quick"], [])
+        self.assertEqual(json.loads(meta["stored"]["fajr_allocations"]),
+                         [{"student_code": "FM-2026-DOK-000456", "amount": 75, "branch": "DOK"}])
+
     def test_pay_for_capsules_become_the_account_students(self):
         meta = self.pay_for(
             "$opts = array(); for ($i = 1; $i <= 5; $i++) { $opts[] = array('label' => 'Student ' . $i, 'value' => (string) $i); }\n"
@@ -575,7 +598,9 @@ class WordPressAccountTests(unittest.TestCase):
             "$GLOBALS['meta']['bad_slot'] = $fajr_ff_validate_pay_for(array(), array('pay_for' => array('3'), 'amount_3' => '9'), $form, array());\n"
             "$GLOBALS['meta']['none'] = $fajr_ff_validate_pay_for(array(), array('pay_for' => array()), $form, array());\n"
             "$GLOBALS['meta']['good'] = $fajr_ff_validate_pay_for(array(), array('pay_for' => array('1'), 'amount_1' => '5', 'branch_1' => 'DOK'), $form, array());\n"
-            "$GLOBALS['meta']['stray'] = $fajr_ff_validate_pay_for(array(), array('pay_for' => array('2'), 'amount_1' => '50', 'amount_2' => '5'), $form, array());\n")
+            "$GLOBALS['meta']['stray'] = $fajr_ff_validate_pay_for(array(), array('pay_for' => array('2'), 'amount_1' => '50', 'amount_2' => '5'), $form, array());\n"
+            "$GLOBALS['meta']['stray12'] = $fajr_ff_validate_pay_for(array(), array('pay_for' => array('1'), 'amount_1' => '5', 'branch_1' => 'DOK',"
+            " 'amount_12' => '40'), $form, array());\n")
         self.assertEqual(json.loads(meta["ok"]["fajr_allocations"]),
                          [{"student_code": "B-2", "amount": 1250, "branch": "HAY8"},
                           {"student_code": "A-1", "amount": 100, "branch": "NCR"}])
@@ -588,6 +613,7 @@ class WordPressAccountTests(unittest.TestCase):
         self.assertIn("at least one", meta["none"]["pay_for"]["fajr_pay_for"])
         self.assertEqual(meta["good"], [])
         self.assertIn("did not select", meta["stray"]["pay_for"]["fajr_pay_for"])
+        self.assertIn("did not select", meta["stray12"]["pay_for"]["fajr_pay_for"])  # الخانة 12 بتتفحص كمان (كانت لحد 10)
 
     def direct_link(self, query, logged_in=False):
         snippet = os.path.join(ROOT, "wordpress", "portal-snippet.php")
