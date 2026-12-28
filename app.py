@@ -29,6 +29,7 @@ from odoo_service import (
 )
 import odoo_service
 import payments_service
+import results_service
 from payments_service import PaymentInputError, PaymentRecordError, parse_payment, record_payment
 from portal_tokens import answer_matches, create_link_challenge, open_link_challenge, verify_portal_token
 from reset_tokens import create_token, verify_token
@@ -1600,6 +1601,78 @@ def _mask_name(name):
     """Amira Hassan -> A*** H***: كفاية الدافع يتأكد إن الكود صح، من غير ما الاسم يبان لأي حد يجرب أكواد"""
     words = [word for word in str(name or "").split() if word][:3]
     return " ".join(word[0] + "***" for word in words) or "***"
+
+
+# =====================================================================
+# نتائج الطلاب بالكود (results_service.py): المتصفح بيسأل هنا مباشرة من صفحة النتائج في ووردبريس
+# =====================================================================
+RESULTS_ORIGINS = {o.strip().rstrip("/") for o in os.getenv(
+    "RESULTS_ALLOWED_ORIGINS", "https://fajr.com,https://www.fajr.com").split(",") if o.strip()}
+RESULTS_MAX_LOOKUPS = int(os.getenv("RESULTS_MAX_LOOKUPS", "30"))  # لكل IP في 10 دقايق (لكل worker)
+_results_hits = {}
+_results_lock = threading.Lock()
+
+
+def _client_ip():
+    forwarded = request.headers.get("X-Forwarded-For", "")
+    return (forwarded.split(",")[0].strip() if forwarded else request.remote_addr) or "?"
+
+
+def _results_limited(ip, now):
+    with _results_lock:
+        if len(_results_hits) > 20000:  # تنضيف
+            for key in [k for k, v in _results_hits.items() if not v or now - v[-1] > 600]:
+                _results_hits.pop(key, None)
+        recent = [t for t in _results_hits.get(ip, []) if now - t < 600]
+        if len(recent) >= RESULTS_MAX_LOOKUPS:
+            _results_hits[ip] = recent
+            return True
+        recent.append(now)
+        _results_hits[ip] = recent
+        return False
+
+
+def _results_json(body, status=200):
+    response = jsonify(body)
+    response.status_code = status
+    origin = (request.headers.get("Origin") or "").rstrip("/")
+    if origin in RESULTS_ORIGINS:
+        response.headers["Access-Control-Allow-Origin"] = origin
+        response.headers["Vary"] = "Origin"
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.route("/results/lookup", methods=["GET", "OPTIONS"])
+def results_lookup():
+    """صفحة النتائج (ثابتة في ووردبريس) بتسأل هنا من المتصفح: ?code=كود الطالب أو رقمه"""
+    if request.method == "OPTIONS":
+        return _results_json({})
+    if _results_limited(_client_ip(), time.time()):
+        return _results_json({"status": "too_many"}, 429)
+    result = results_service.lookup(request.args.get("code", ""), WEBHOOK_SECRET)
+    return _results_json(result, 503 if result["status"] == "unavailable" else 200)
+
+
+@app.route("/results/publish", methods=["POST"])
+def results_publish():
+    """ووردبريس بيبعت نسخة جدول النتائج (بـ X-Webhook-Token). بيرجع عدد الصفوف والأكواد"""
+    if not WEBHOOK_SECRET or not _is_authorized():
+        return jsonify({"status": "forbidden"}), 403
+    try:
+        snapshot = results_service.parse_snapshot(request.get_json(silent=True))
+    except results_service.ResultsInputError as exc:
+        return jsonify({"status": "rejected", "message": str(exc)}), 400
+    results_service.save_snapshot(snapshot)
+    logger.info("Results: published %d rows", len(snapshot["rows"]))
+    return jsonify(results_service.summary())
+
+
+@app.route("/results/status", methods=["GET"])
+def results_status():
+    if not WEBHOOK_SECRET or not _is_authorized():
+        return jsonify({"status": "forbidden"}), 403
+    return jsonify(results_service.summary())
 
 
 @app.route("/portal/quick/lookup", methods=["POST"])

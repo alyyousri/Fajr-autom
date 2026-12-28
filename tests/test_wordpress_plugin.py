@@ -59,7 +59,7 @@ class BuildTests(unittest.TestCase):
                 self.assertEqual(names, {
                     "fajr-portal/fajr-portal.php", "fajr-portal/includes/updater.php", "fajr-portal/includes/calendar.php",
                     "fajr-portal/includes/registration.php", "fajr-portal/includes/portal.php",
-                    "fajr-portal/includes/payments.php"})
+                    "fajr-portal/includes/payments.php", "fajr-portal/includes/results.php"})
                 for target, source in build_plugin.MODULES.items():
                     with open(os.path.join(ROOT, source), encoding="utf-8") as handle:
                         self.assertEqual(archive.read("fajr-portal/" + target).decode("utf-8"), handle.read())
@@ -117,7 +117,8 @@ class PluginPhpTests(unittest.TestCase):
         self.assertEqual(out[0], False)
         self.assertEqual(out[1], False)  # ولا وحدة اتحملت، فمفيش دوال متكررة
         self.assertEqual(out[2], ["بوابة الطالب"])
-        self.assertEqual(out[3], [])
+        # بحث النتائج (includes/results.php) مالوش سنيبت قديم، فبيشتغل دايمًا
+        self.assertEqual(out[3], ["fajr_results"])
 
     def test_secrets_from_wp_config_are_enough(self):
         out = self.run_php("fajr_plugin_boot(); out(fajr_plugin_missing_secrets());",

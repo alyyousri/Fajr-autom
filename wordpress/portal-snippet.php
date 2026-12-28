@@ -1400,6 +1400,9 @@ function fajr_portal_admin_page() {
     if (function_exists('fajr_pcal_admin_tab')) {
         $tabs['calendar'] = 'Calendar';
     }
+    if (function_exists('fajr_results_admin_tab')) {
+        $tabs['results'] = 'Results';
+    }
     $tab = isset($_GET['tab']) && is_string($_GET['tab']) && isset($tabs[$_GET['tab']]) ? $_GET['tab'] : 'requests';
     $base = admin_url('admin.php?page=fajr-portal');
     echo '<div class="wrap"><h1>Fajr Student Portal</h1>';
@@ -1416,6 +1419,8 @@ function fajr_portal_admin_page() {
         fajr_portal_admin_requests();
     } elseif ($tab === 'calendar') {
         fajr_pcal_admin_tab();
+    } elseif ($tab === 'results') {
+        fajr_results_admin_tab();
     } elseif ($tab === 'odoo') {
         fajr_odoo_sync_admin_tab();
     } else {
