@@ -65,6 +65,24 @@ after 15 min, 30 min, 1 h, 2 h, 4 h and 8 h (`FAJR_PAYMENTS_MAX_TRIES`, default 
 payment or order "record by hand". Each retry is noted on the WooCommerce order or in the Fluent Forms entry log.
 A retry never records a payment twice.
 
+## Student results by code without loading the server (plugin 1.17.0)
+
+After the 28 Dec announcement the sites went down: every search on the results page was a full PHP request
+(wpDataTables). The search now runs no PHP on the website:
+
+- The results stay in **wpDataTables table 33** (`FAJR_RESULTS_TABLE_ID`), entered as before. WordPress sends a copy to
+  the Fajr-autom service within 10 minutes of any change, or at once with **Fajr Portal → Results → Publish now**.
+  Columns hidden in wpDataTables and its `wdt_*` columns are not sent; the code columns always are.
+- A page with the shortcode **`[fajr_results]`** shows a search box. The visitor types the student code or its number
+  (`FAJR_RESULTS_CODE_COLUMNS`, default `كود الطالب,رقم الطالب`); the browser asks the service directly
+  (`/results/lookup`), which answers from memory in milliseconds. The page has no nonce, so the page cache can serve it.
+- A number shared by several students asks for the full code. 30 searches per visitor every 10 minutes
+  (`RESULTS_MAX_LOOKUPS` on the service). Only pages on fajr.com may call it (`RESULTS_ALLOWED_ORIGINS`).
+- After a restart the service asks WordPress for the copy (`/wp-json/fajr/v1/results-export`, with the webhook secret).
+
+To switch: create a page with `[fajr_results]` (or put it on the current results page instead of the table), press
+**Publish now** once, and search a code to check.
+
 ## Payments not recorded in Odoo (plugin 1.16.0)
 
 **Fajr Portal → Odoo sync** lists the paid Stripe payments (fees forms and shop orders) since a date that are not in
