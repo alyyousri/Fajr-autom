@@ -59,6 +59,13 @@ class ResultsServiceTests(ResultsTestCase):
         self.assertEqual(R.lookup("٠٣٣٠٧٨")["rows"], full["rows"])
         self.assertEqual(R.lookup("037774")["rows"][0][0], "Student B")  # من الكود الكامل بس (مفيش خانة رقم)
 
+    def test_full_code_in_another_format_falls_back_to_its_number(self):
+        # الكود في الجدول مكتوب بشكل غير Odoo: الطالب بيكتب كوده من Odoo فبيلاقي نتيجته بالرقم
+        R.save_snapshot(R.parse_snapshot(SNAPSHOT))
+        self.assertEqual(R.lookup("MA-2025-[BRO4] NCR-033078")["rows"], R.lookup("033078")["rows"])
+        self.assertEqual(R.lookup("XX-000512")["status"], "several")  # الرقم لطالبين: لازم الكود زي الجدول
+        self.assertEqual(R.lookup("FM-2025-NCR-099999")["status"], "not_found")
+
     def test_shared_number_needs_the_full_code(self):
         R.save_snapshot(R.parse_snapshot(SNAPSHOT))
         self.assertEqual(R.lookup("512")["status"], "several")

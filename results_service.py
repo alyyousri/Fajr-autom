@@ -170,6 +170,9 @@ def lookup(typed, secret=""):
         return {"status": "not_found"}
     with _lock:
         index, serials = _state["index"], _state["serials"]
+    if not code.isdigit() and code not in index and _serial(code) is not None:
+        # الكود الكامل مكتوب في الجدول بشكل مختلف عن Odoo (زي MA-2026-[BRO4] ONL-037871): بندوّر بالرقم اللي في آخره
+        code = str(_serial(code))
     if code.isdigit():
         full = serials.get(int(code), set())
         if len(full) > 1:
