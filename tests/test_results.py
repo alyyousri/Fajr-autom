@@ -151,7 +151,7 @@ function is_wp_error($v) { return false; }
 function wp_remote_retrieve_response_code($r) { return $r['code']; }
 function wp_remote_retrieve_body($r) { return $r['body']; }
 function shortcode_atts($d, $a) { return array_merge($d, (array) $a); }
-function esc_html($v) { return htmlspecialchars((string) $v); }
+function esc_html($v) { return htmlspecialchars((string) $v); } function esc_attr($v) { return htmlspecialchars((string) $v); }
 class FakeWpdb {
     public $prefix = 'wp_'; public $queries = array();
     function prepare($q) { $a = func_get_args(); array_shift($a); return vsprintf(str_replace('%d', '%d', $q), $a); }
@@ -218,3 +218,5 @@ class ResultsPluginTests(unittest.TestCase):
         self.assertIn('"https:\\/\\/fajr-autom.onrender.com\\/results\\/lookup"', out)
         self.assertNotIn("nonce", out)  # الصفحة بتتخزن في الكاش
         self.assertNotIn("admin-ajax", out)  # البحث مابيعديش على PHP
+        self.assertIn('placeholder="Student code / كود الطالب"', out)
+        self.assertNotIn("number", out.split("<script>")[0])

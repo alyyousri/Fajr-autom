@@ -145,7 +145,7 @@ add_action('rest_api_init', function () {
 
 /** [fajr_results]: the search box. Static: the search goes from the browser to the service. */
 function fajr_results_shortcode($atts = array()) {
-    $atts = shortcode_atts(array('title' => 'Student results'), $atts, 'fajr_results');
+    $atts = shortcode_atts(array('title' => 'Student results', 'placeholder' => 'Student code / كود الطالب'), $atts, 'fajr_results');
     $url = fajr_results_service_url('/results/lookup');
     ob_start();
     ?>
@@ -164,7 +164,7 @@ function fajr_results_shortcode($atts = array()) {
 </style>
 <h3><?php echo esc_html($atts['title']); ?></h3>
 <form class="fr-form">
-  <input name="code" autocomplete="off" required placeholder="Student code or number / كود الطالب أو رقمه">
+  <input name="code" autocomplete="off" required placeholder="<?php echo esc_attr($atts['placeholder']); ?>">
   <button type="submit">Show / عرض</button>
 </form>
 <div class="fr-msg" aria-live="polite"></div>
