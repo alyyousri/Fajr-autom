@@ -1650,7 +1650,8 @@ def results_lookup():
         return _results_json({})
     if _results_limited(_client_ip(), time.time()):
         return _results_json({"status": "too_many"}, 429)
-    result = results_service.lookup(request.args.get("code", ""), WEBHOOK_SECRET)
+    result = results_service.lookup(request.args.get("code", ""), WEBHOOK_SECRET,
+                                    request.args.get("set") or results_service.DEFAULT_SET)
     return _results_json(result, 503 if result["status"] == "unavailable" else 200)
 
 
@@ -1659,20 +1660,27 @@ def results_publish():
     """ووردبريس بيبعت نسخة جدول النتائج (بـ X-Webhook-Token). بيرجع عدد الصفوف والأكواد"""
     if not WEBHOOK_SECRET or not _is_authorized():
         return jsonify({"status": "forbidden"}), 403
+    payload = request.get_json(silent=True)
+    name = (payload.get("set") if isinstance(payload, dict) else None) or results_service.DEFAULT_SET
+    if not results_service.valid_set(name):
+        return jsonify({"status": "rejected", "message": "bad_set"}), 400
     try:
-        snapshot = results_service.parse_snapshot(request.get_json(silent=True))
+        snapshot = results_service.parse_snapshot(payload)
     except results_service.ResultsInputError as exc:
         return jsonify({"status": "rejected", "message": str(exc)}), 400
-    results_service.save_snapshot(snapshot)
-    logger.info("Results: published %d rows", len(snapshot["rows"]))
-    return jsonify(results_service.summary())
+    results_service.save_snapshot(snapshot, name)
+    logger.info("Results: published %d rows of %s", len(snapshot["rows"]), name)
+    return jsonify(results_service.summary(name))
 
 
 @app.route("/results/status", methods=["GET"])
 def results_status():
     if not WEBHOOK_SECRET or not _is_authorized():
         return jsonify({"status": "forbidden"}), 403
-    return jsonify(results_service.summary())
+    name = request.args.get("set") or results_service.DEFAULT_SET
+    if not results_service.valid_set(name):
+        return jsonify({"status": "rejected", "message": "bad_set"}), 400
+    return jsonify(results_service.summary(name))
 
 
 @app.route("/portal/quick/lookup", methods=["POST"])
