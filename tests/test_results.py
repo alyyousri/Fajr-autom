@@ -40,7 +40,7 @@ class ResultsTestCase(unittest.TestCase):
         self.tmp = tempfile.mkdtemp()
         self.file = mock.patch.object(R, "RESULTS_FILE", os.path.join(self.tmp, "results.json"))
         self.file.start()
-        R._state.update(mtime=None, data=None, index={}, serials={}, pulled_at=0.0)
+        R._states.clear()
         A._results_hits.clear()
 
     def tearDown(self):
@@ -96,6 +96,18 @@ class ResultsServiceTests(ResultsTestCase):
         os.utime(R.RESULTS_FILE, (1, 2_000_000_000))
         self.assertEqual(R.lookup("037774")["status"], "not_found")
 
+    def test_tables_are_kept_apart(self):
+        # جدول أماكن المجموعات (classes) في ملف لوحده، ومايلخبطش النتائج
+        classes = {"title": "Classes", "columns": ["المستوى", "رقم الطالب", "الاسم", "الفصل", "الموعد"],
+                   "code_columns": ["كود الطالب", "رقم الطالب"], "rows": [["3", "37774", "Student B", "Room 4", "9:00"]]}
+        R.save_snapshot(R.parse_snapshot(SNAPSHOT))
+        R.save_snapshot(R.parse_snapshot(classes), "classes")
+        self.assertEqual(R.lookup("037774", name="classes")["rows"], [["3", "37774", "Student B", "Room 4", "9:00"]])
+        self.assertEqual(R.lookup("033078", name="classes")["status"], "not_found")
+        self.assertEqual(R.lookup("037774")["rows"][0][0], "Student B")  # النتائج زي ما هي
+        self.assertTrue(os.path.exists(os.path.join(self.tmp, "fajr-classes.json")))
+        self.assertEqual(R.lookup("037774", name="../x")["status"], "not_found")
+
     def test_bad_snapshots_are_rejected(self):
         for change in ({"columns": []}, {"code_columns": ["X"]}, {"rows": [["a"]]}, {"rows": "x"}):
             with self.assertRaises(R.ResultsInputError, msg=change):
@@ -119,6 +131,14 @@ class ResultsEndpointTests(ResultsTestCase):
         self.assertEqual(found.headers["Access-Control-Allow-Origin"], "https://fajr.com")
         other = self.client.get("/results/lookup?code=033078", headers={"Origin": "https://evil.example"})
         self.assertNotIn("Access-Control-Allow-Origin", other.headers)
+
+    def test_classes_table_has_its_own_lookup(self):
+        classes = dict(SNAPSHOT, set="classes", rows=SNAPSHOT["rows"][2:3])
+        self.assertEqual(self.client.post("/results/publish", json=classes, headers={"X-Webhook-Token": "s3cret"}).status_code, 200)
+        self.assertEqual(self.client.get("/results/lookup?set=classes&code=037774").get_json()["status"], "ok")
+        self.assertEqual(self.client.get("/results/lookup?set=classes&code=033078").get_json()["status"], "not_found")
+        bad = self.client.post("/results/publish", json=dict(SNAPSHOT, set="../x"), headers={"X-Webhook-Token": "s3cret"})
+        self.assertEqual(bad.status_code, 400)
 
     def test_bad_snapshot_is_400(self):
         reply = self.client.post("/results/publish", json={"columns": []}, headers={"X-Webhook-Token": "s3cret"})
@@ -212,6 +232,20 @@ class ResultsPluginTests(unittest.TestCase):
                            " echo json_encode(array(fajr_results_publish(), $GLOBALS['options']['fajr_results_state']['error']));")
         self.assertEqual(out[0], [False, "The results service did not take the copy (bad_rows)."])
         self.assertEqual(out[1], "bad_rows")
+
+    def test_classes_box_and_publishing_every_table(self):
+        out = self.run_php("$box = fajr_results_shortcode(array('set' => 'classes', 'placeholder' => 'Student number - رقم الطالب'));"
+                           " $all = fajr_results_publish_all(true);"
+                           " echo json_encode(array($box, $all, array_map(function ($p) { return $p[1]['set']; }, $GLOBALS['posts']),"
+                           " array_keys($GLOBALS['options'])), JSON_UNESCAPED_UNICODE);")
+        box, published, sets, options = out
+        self.assertIn('onrender.com\\/results\\/lookup?set=classes"', box)
+        self.assertIn("Student number - رقم الطالب", box)
+        self.assertIn("Nothing found for this code", box)
+        self.assertNotIn("<h3>", box)
+        self.assertTrue(published[0])
+        self.assertEqual(sets, ["results", "classes"])
+        self.assertEqual(sorted(options), ["fajr_results_state", "fajr_results_state_classes"])
 
     def test_search_box_is_static_and_asks_the_service(self):
         out = self.run_php("echo json_encode(fajr_results_shortcode());")

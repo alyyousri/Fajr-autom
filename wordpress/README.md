@@ -84,6 +84,12 @@ After the 28 Dec announcement the sites went down: every search on the results p
 To switch: create a page with `[fajr_results]` (or put it on the current results page instead of the table), press
 **Publish now** once, and search a code to check.
 
+### Class places by code too (plugin 1.18.0)
+The class places page (/classes/, wpDataTables **table 36**) works the same way: `[fajr_results set="classes"]`
+(for example with `placeholder="Student number - رقم الطالب"`). The tables are listed in `FAJR_LOOKUP_TABLES`
+(default `results:33,classes:36`); each is sent to the service as its own copy, **Publish now** sends all of them,
+and the Results tab shows each table's last copy.
+
 ## Payments not recorded in Odoo (plugin 1.16.0)
 
 **Fajr Portal → Odoo sync** lists the paid Stripe payments (fees forms and shop orders) since a date that are not in
