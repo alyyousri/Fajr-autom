@@ -218,5 +218,5 @@ class ResultsPluginTests(unittest.TestCase):
         self.assertIn('"https:\\/\\/fajr-autom.onrender.com\\/results\\/lookup"', out)
         self.assertNotIn("nonce", out)  # الصفحة بتتخزن في الكاش
         self.assertNotIn("admin-ajax", out)  # البحث مابيعديش على PHP
-        self.assertIn('placeholder="Student code / كود الطالب"', out)
+        self.assertIn('placeholder="Student code - كود الطالب"', out)
         self.assertNotIn("number", out.split("<script>")[0])

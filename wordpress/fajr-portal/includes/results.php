@@ -145,7 +145,7 @@ add_action('rest_api_init', function () {
 
 /** [fajr_results]: the search box. Static: the search goes from the browser to the service. */
 function fajr_results_shortcode($atts = array()) {
-    $atts = shortcode_atts(array('title' => 'Student results', 'placeholder' => 'Student code / كود الطالب'), $atts, 'fajr_results');
+    $atts = shortcode_atts(array('title' => 'Student results', 'placeholder' => 'Student code - كود الطالب'), $atts, 'fajr_results');
     $url = fajr_results_service_url('/results/lookup');
     ob_start();
     ?>
@@ -165,7 +165,7 @@ function fajr_results_shortcode($atts = array()) {
 <h3><?php echo esc_html($atts['title']); ?></h3>
 <form class="fr-form">
   <input name="code" autocomplete="off" required placeholder="<?php echo esc_attr($atts['placeholder']); ?>">
-  <button type="submit">Show / عرض</button>
+  <button type="submit">Show - عرض</button>
 </form>
 <div class="fr-msg" aria-live="polite"></div>
 <div class="fr-out"></div>
@@ -173,10 +173,10 @@ function fajr_results_shortcode($atts = array()) {
 (function(){
 var root=document.currentScript.parentNode,form=root.querySelector('.fr-form'),msg=root.querySelector('.fr-msg'),out=root.querySelector('.fr-out');
 var URL=<?php echo wp_json_encode($url); ?>;
-var TEXT={not_found:'No result for this code. Please check it. / لا توجد نتيجة لهذا الكود، تأكد منه.',
- several:'Several students have this number: please write the full student code. / الرقم لأكثر من طالب، اكتب الكود كاملًا.',
- too_many:'Too many searches. Please wait a few minutes. / محاولات كثيرة، انتظر بضع دقائق.',
- unavailable:'Results are not available right now. Please try again shortly. / النتائج غير متاحة الآن، حاول بعد قليل.'};
+var TEXT={not_found:'No result for this code. Please check it. - لا توجد نتيجة لهذا الكود، تأكد منه.',
+ several:'Several students have this number: please write the full student code. - الرقم لأكثر من طالب، اكتب الكود كاملًا.',
+ too_many:'Too many searches. Please wait a few minutes. - محاولات كثيرة، انتظر بضع دقائق.',
+ unavailable:'Results are not available right now. Please try again shortly. - النتائج غير متاحة الآن، حاول بعد قليل.'};
 function esc(s){var d=document.createElement('div');d.textContent=s==null?'':String(s);return d.innerHTML;}
 form.addEventListener('submit',function(e){
  e.preventDefault();var code=form.code.value.trim();if(!code)return;

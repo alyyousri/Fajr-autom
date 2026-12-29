@@ -75,7 +75,7 @@ After the 28 Dec announcement the sites went down: every search on the results p
   Columns hidden in wpDataTables and its `wdt_*` columns are not sent; the code columns always are.
 - A page with the shortcode **`[fajr_results]`** shows a search box. The visitor types the student code or its number
   (`FAJR_RESULTS_CODE_COLUMNS`, default `كود الطالب,رقم الطالب`); the browser asks the service directly
-  (`/results/lookup`), which answers from memory in milliseconds. The page has no nonce, so the page cache can serve it. The box says "Student code / كود الطالب"
+  (`/results/lookup`), which answers from memory in milliseconds. The page has no nonce, so the page cache can serve it. The box says "Student code - كود الطالب"
   (`[fajr_results placeholder="…"]` to change it, plugin 1.17.1); the number alone still works.
 - A number shared by several students asks for the full code. 30 searches per visitor every 10 minutes
   (`RESULTS_MAX_LOOKUPS` on the service). Only pages on fajr.com may call it (`RESULTS_ALLOWED_ORIGINS`).
