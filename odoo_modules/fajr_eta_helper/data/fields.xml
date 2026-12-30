@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="field_eta_result" model="ir.model.fields">
+        <field name="name">x_eta_result</field>
+        <field name="field_description">نتيجة البحث في المنصة</field>
+        <field name="model_id" ref="account.model_account_move"/>
+        <field name="ttype">char</field>
+        <field name="state">manual</field>
+        <field name="copied" eval="False"/>
+    </record>
+    <record id="field_eta_advice" model="ir.model.fields">
+        <field name="name">x_eta_advice</field>
+        <field name="field_description">ما المطلوب؟</field>
+        <field name="model_id" ref="account.model_account_move"/>
+        <field name="ttype">char</field>
+        <field name="state">manual</field>
+        <field name="store" eval="False"/>
+        <field name="readonly" eval="True"/>
+        <field name="depends">x_eta_result,edi_state,l10n_eg_is_signed,l10n_eg_submission_number,edi_document_ids.error,edi_document_ids.blocking_level</field>
+        <field name="compute"><![CDATA[
+for move in self:
+    text = False
+    if move.state == 'posted' and move.edi_state == 'to_cancel':
+        text = 'طلب الإلغاء لم يكتمل. اضغط «معالجة».'
+    elif move.state == 'posted' and move.edi_state == 'to_send':
+        if move.l10n_eg_submission_number:
+            if move.edi_blocking_level == 'error':
+                text = 'وصلت إلى المنصة ولم تُقبل. افتحها في المنصة لمعرفة السبب.'
+            else:
+                text = 'وصلت إلى المنصة، وينتظر Odoo تأكيد قبولها. اضغط «معالجة».'
+        elif not move.l10n_eg_is_signed:
+            text = 'غير موقعة. نفّذ أمر التأكيد والتوقيع أولًا.'
+        elif move.x_eta_result == 'absent':
+            text = 'غير موجودة في المنصة. اضغط «إعادة الإرسال».'
+        elif move.x_eta_result == 'duplicate':
+            text = 'موجودة في المنصة أكثر من مرة. لا ترسلها، وراجع المسؤول.'
+        elif move.x_eta_result == 'mismatch':
+            text = 'مبلغها في المنصة مختلف. لا ترسلها، وراجع المسؤول.'
+        elif move.x_eta_result == 'refused':
+            text = 'مرفوضة أو ملغاة في المنصة. لا ترسلها، وراجع المسؤول.'
+        elif move.edi_error_count:
+            text = 'تعذر الإرسال، وقد تكون وصلت. اضغط «معالجة».'
+        else:
+            text = 'موقعة ولم تُرسل بعد. نفّذ أمر الإرسال إلى الضرائب.'
+    # محرفا عزل الاتجاه (RLI وPDI) يحفظان ترتيب النص العربي داخل واجهة إنجليزية.
+    move['x_eta_advice'] = text and '\u2067%s\u2069' % text
+]]></field>
+    </record>
+</odoo>

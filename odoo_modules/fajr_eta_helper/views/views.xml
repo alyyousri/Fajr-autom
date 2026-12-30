@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_problem_list" model="ir.ui.view">
+        <field name="name">fajr.eta.problem.list</field>
+        <field name="model">account.move</field>
+        <field name="priority">99</field>
+        <field name="arch" type="xml">
+            <list string="فواتير الضرائب المتعثرة" create="0" delete="0" edit="0" default_order="invoice_date desc, name desc"
+                  decoration-danger="edi_blocking_level == 'error'" decoration-warning="edi_blocking_level == 'warning'">
+                <header>
+                    <button name="%(fajr_eta_helper.action_process)d" type="action" string="معالجة المحدد" class="btn-primary"/>
+                    <button name="%(fajr_eta_helper.action_resend)d" type="action" string="إعادة إرسال المحدد"
+                            confirm="ستُرسل الفواتير غير الموجودة في المنصة فقط. هل تريد المتابعة؟"/>
+                </header>
+                <field name="name" string="رقم الفاتورة"/>
+                <field name="invoice_date" string="التاريخ"/>
+                <field name="partner_id" string="العميل"/>
+                <field name="amount_total_signed" string="المبلغ"/>
+                <field name="x_eta_advice" string="ما المطلوب؟"/>
+                <button name="%(fajr_eta_helper.action_process)d" type="action" string="معالجة" class="btn-primary" icon="fa-refresh"
+                        invisible="x_eta_result == 'absent' or (not l10n_eg_is_signed and not l10n_eg_submission_number)"/>
+                <button name="%(fajr_eta_helper.action_resend)d" type="action" string="إعادة الإرسال" class="btn-warning" icon="fa-paper-plane"
+                        confirm="ستُرسل الفاتورة إن ثبت أنها غير موجودة في المنصة. هل تريد المتابعة؟"
+                        invisible="x_eta_result != 'absent' or l10n_eg_submission_number"/>
+                <field name="edi_state" string="الحالة" optional="hide"/>
+                <field name="edi_error_message" string="نص الخطأ" optional="hide"/>
+                <field name="l10n_eg_submission_number" string="رقم الإرسال" optional="hide"/>
+                <field name="x_eta_result" column_invisible="1"/>
+                <field name="l10n_eg_is_signed" column_invisible="1"/>
+                <field name="edi_blocking_level" column_invisible="1"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_problem_search" model="ir.ui.view">
+        <field name="name">fajr.eta.problem.search</field>
+        <field name="model">account.move</field>
+        <field name="priority">99</field>
+        <field name="arch" type="xml">
+            <search string="فواتير الضرائب">
+                <field name="name" string="رقم الفاتورة"/>
+                <field name="partner_id" string="العميل"/>
+                <filter name="problem" string="المتعثرة"
+                        domain="['|', '|', ('edi_document_ids.error', '!=', False), ('l10n_eg_submission_number', '!=', False), ('edi_state', '=', 'to_cancel')]"/>
+                <filter name="unsent" string="موقعة ولم تُرسل"
+                        domain="[('l10n_eg_is_signed', '=', True), ('l10n_eg_submission_number', '=', False), ('edi_document_ids.error', '=', False), ('edi_state', '=', 'to_send')]"/>
+                <filter name="unsigned" string="غير موقعة" domain="[('l10n_eg_is_signed', '=', False), ('edi_state', '=', 'to_send')]"/>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_problem_invoices" model="ir.actions.act_window">
+        <field name="name">فواتير الضرائب المتعثرة</field>
+        <field name="res_model">account.move</field>
+        <field name="path">eta-problems</field>
+        <field name="view_mode">list,form</field>
+        <field name="view_ids" eval="[(5, 0, 0),
+            (0, 0, {'view_mode': 'list', 'view_id': ref('fajr_eta_helper.view_problem_list')}),
+            (0, 0, {'view_mode': 'form', 'view_id': ref('account.view_move_form')})]"/>
+        <field name="search_view_id" ref="view_problem_search"/>
+        <field name="domain">[('state', '=', 'posted'), ('edi_state', 'in', ('to_send', 'to_cancel')), ('edi_document_ids.edi_format_id.code', '=', 'eg_eta')]</field>
+        <field name="context">{'search_default_problem': 1, 'create': False}</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">لا توجد فواتير متعثرة</p>
+            <p>تظهر هنا كل فاتورة تعذر إرسالها أو تأخر تأكيد قبولها.</p>
+        </field>
+    </record>
+
+    <menuitem id="menu_problem_invoices" name="فواتير الضرائب المتعثرة" parent="account.menu_finance_receivables"
+              action="action_problem_invoices" groups="account.group_account_invoice" sequence="2"/>
+</odoo>

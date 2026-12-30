@@ -1,0 +1,309 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- معالجة: لا ترسل أي فاتورة. تبحث عنها في المنصة، وتسجل رقميها إن وُجدت، ثم تستعلم عن حالتها. -->
+    <record id="action_process" model="ir.actions.server">
+        <field name="name">معالجة فواتير الضرائب</field>
+        <field name="model_id" ref="account.model_account_move"/>
+        <field name="group_ids" eval="[(4, ref('account.group_account_invoice'))]"/>
+        <field name="state">code</field>
+        <field name="code"><![CDATA[LIMIT = 20          # أقصى عدد في الضغطة الواحدة
+MAX_SECONDS = 60    # التوقف قبل انتهاء مهلة الصفحة
+WAIT_MINUTES = 10   # قد تتأخر المنصة في إظهار الفاتورة
+Format = env['account.edi.format']
+started = time.time()
+tokens = {}
+lines = []
+
+
+def eta_doc(move):
+    return move.edi_document_ids.filtered(lambda d: d.edi_format_id.code == 'eg_eta')
+
+
+def search_platform(move):
+    """يعيد (نص الخطأ، قائمة المستندات). لا تُعد القائمة الفارغة دليلًا إلا إذا كان الرد سليمًا."""
+    company = move.company_id
+    if company.id not in tokens:
+        access = Format._l10n_eg_eta_get_access_token(move)
+        if not access.get('access_token'):
+            return 'تعذر الدخول إلى المنصة', []
+        tokens[company.id] = access['access_token']
+    now = datetime.datetime.utcnow()
+    first = (move.l10n_eg_signing_time or move.create_date) - datetime.timedelta(days=1)
+    found = {}
+    # نوافذ متتابعة لا تزيد على 30 يومًا حتى الآن.
+    while first < now:
+        last = min(first + datetime.timedelta(days=30), now)
+        url = '/api/v1.0/documents/search?submissionDateFrom=%s&submissionDateTo=%s&internalID=%s' % (
+            first.strftime('%Y-%m-%dT%H:%M:%S'), last.strftime('%Y-%m-%dT%H:%M:%S'), move.name.replace('/', '%2F'))
+        reply = Format._l10n_eg_eta_connect_to_server(
+            {'body': None, 'header': {'Content-Type': 'application/json', 'Authorization': 'Bearer %s' % tokens[company.id]}},
+            url, 'GET', production_enviroment=company.l10n_eg_production_env)
+        data = reply.get('data')
+        if reply.get('error') or not reply.get('ok') or not isinstance(data, dict) or not isinstance(data.get('result'), list):
+            return 'المنصة لا ترد الآن', []
+        for item in data['result']:
+            # المطابقة التامة شرط، حتى لو تجاهلت المنصة مرشح الرقم الداخلي.
+            if item.get('internalId') == move.name:
+                found[item.get('uuid')] = item
+        token = (data.get('metadata') or {}).get('continuationToken')
+        if token and token != 'EndofResultSet' and not found:
+            return 'نتائج المنصة غير مكتملة', []
+        first = last
+    return False, list(found.values())
+
+
+def valid_id(value):
+    return isinstance(value, str) and len(value) == 26 and value.isalnum() and value.isascii()
+
+
+def register(move):
+    """يبحث عن الفاتورة ويسجل رقميها. يعيد: found أو absent أو سبب التوقف."""
+    error, items = search_platform(move)
+    if error:
+        return error
+    live = [i for i in items if (i.get('status') or '').lower() not in ('invalid', 'cancelled', 'rejected')]
+    if not items:
+        move['x_eta_result'] = 'absent'
+        return 'absent'
+    if not live:
+        move['x_eta_result'] = 'refused'
+        return 'مرفوضة أو ملغاة في المنصة'
+    if len(live) > 1:
+        move['x_eta_result'] = 'duplicate'
+        return 'موجودة في المنصة أكثر من مرة'
+    item = live[0]
+    if isinstance(item.get('total'), (int, float)) and abs(abs(item['total']) - abs(move.amount_total_signed)) > 0.05:
+        move['x_eta_result'] = 'mismatch'
+        return 'مبلغها في المنصة مختلف'
+    if not valid_id(item.get('uuid')) or not valid_id(item.get('submissionUUID')):
+        return 'رقم المنصة غير متوقع'
+    raw = b64decode(move.with_context(bin_size=False).l10n_eg_eta_json_doc_file or b'').decode().strip()
+    if not raw.startswith('{"request":') or not raw.endswith('}'):
+        return 'ملف التوقيع غير متوقع'
+    # وحدة json غير متاحة في أوامر الخادم، فيضاف الرد نصًا إلى آخر الملف، والقيم متحقق منها أعلاه.
+    raw = raw[:-1] + ', "response": {"l10n_eg_uuid": "%s", "l10n_eg_long_id": false, "l10n_eg_internal_id": "%s", "l10n_eg_hash_key": false, "l10n_eg_submission_number": "%s"}}' % (
+        item['uuid'], move.name, item['submissionUUID'])
+    move.write({'l10n_eg_eta_json_doc_file': b64encode(raw.encode()), 'x_eta_result': False})
+    if move.l10n_eg_uuid != item['uuid'] or move.l10n_eg_submission_number != item['submissionUUID']:
+        raise UserError('تعذر تسجيل رقمي الفاتورة %s، ولم يتغير شيء.' % move.name)
+    return 'found'
+
+
+def refresh_status(move):
+    """استعلام فقط: وجود رقم الإرسال يمنع Odoo من إرسال الفاتورة ثانية."""
+    if not move.l10n_eg_submission_number:
+        raise UserError('لا يوجد رقم إرسال للفاتورة %s.' % move.name)
+    move.action_retry_edi_documents_error()
+    if move.edi_state == 'to_send' and move.edi_blocking_level != 'error':
+        # قد يتأخر استعلام الإرسال عن البحث، فيُعتمد البحث إن أظهر المستند نفسه مقبولًا.
+        error, items = search_platform(move)
+        for item in items:
+            if (item.get('uuid') == move.l10n_eg_uuid and item.get('submissionUUID') == move.l10n_eg_submission_number
+                    and item.get('status') == 'Valid'):
+                eta_doc(move).write({'state': 'sent', 'error': False, 'blocking_level': False})
+
+
+def notify(title, kind):
+    return {
+        'type': 'ir.actions.client', 'tag': 'display_notification',
+        # محرفا عزل الاتجاه (RLI وPDI) يحفظان ترتيب النص العربي داخل واجهة إنجليزية.
+        'params': {'message': '\u2067%s\u2069' % ' | '.join([title] + lines), 'type': kind, 'sticky': True,
+                   'next': {'type': 'ir.actions.client', 'tag': 'soft_reload'}},
+    }
+
+
+moves = (records or record or model).filtered(
+    lambda m: m.state == 'posted' and m.country_code == 'EG' and m.edi_state in ('to_send', 'to_cancel') and eta_doc(m))
+if not moves:
+    raise UserError('لا توجد ضمن ما حددته فاتورة متعثرة.')
+if len(moves) > LIMIT:
+    raise UserError('حدد %s فاتورة على الأكثر في المرة الواحدة.' % LIMIT)
+
+done = 0
+for move in moves:
+    if time.time() - started > MAX_SECONDS:
+        lines.append('توقفت المعالجة لبطء المنصة. أعد الضغط لإكمال الباقي')
+        break
+    if move.edi_state == 'to_cancel':
+        move.action_retry_edi_documents_error()
+        if move.edi_state == 'cancelled':
+            done += 1
+            lines.append('%s: أُلغيت' % move.name)
+        else:
+            lines.append('%s: لم يكتمل الإلغاء، حاول بعد 10 دقائق' % move.name)
+    elif not move.l10n_eg_submission_number and not move.l10n_eg_is_signed:
+        lines.append('%s: غير موقعة' % move.name)
+    else:
+        result = 'found' if move.l10n_eg_submission_number else register(move)
+        if result == 'found':
+            refresh_status(move)
+            if move.edi_state == 'sent':
+                done += 1
+                lines.append('%s: مقبولة' % move.name)
+            elif move.edi_blocking_level == 'error':
+                lines.append('%s: لم تُقبل، راجع سببها في المنصة' % move.name)
+            else:
+                lines.append('%s: وصلت، وتأكيد قبولها متأخر. حاول بعد 10 دقائق' % move.name)
+        elif result == 'absent':
+            lines.append('%s: غير موجودة في المنصة' % move.name)
+        else:
+            lines.append('%s: %s' % (move.name, result))
+    env.cr.commit()
+action = notify('عولجت %s من %s' % (done, len(moves)), 'success' if done == len(moves) else 'warning')]]></field>
+    </record>
+    <!-- إعادة الإرسال: تبحث في المنصة من جديد، ولا ترسل إلا ما ثبت أنه غير موجود فيها. -->
+    <record id="action_resend" model="ir.actions.server">
+        <field name="name">إعادة الإرسال إلى الضرائب</field>
+        <field name="model_id" ref="account.model_account_move"/>
+        <field name="group_ids" eval="[(4, ref('account.group_account_invoice'))]"/>
+        <field name="state">code</field>
+        <field name="code"><![CDATA[LIMIT = 20          # أقصى عدد في الضغطة الواحدة
+MAX_SECONDS = 60    # التوقف قبل انتهاء مهلة الصفحة
+WAIT_MINUTES = 10   # قد تتأخر المنصة في إظهار الفاتورة
+Format = env['account.edi.format']
+started = time.time()
+tokens = {}
+lines = []
+
+
+def eta_doc(move):
+    return move.edi_document_ids.filtered(lambda d: d.edi_format_id.code == 'eg_eta')
+
+
+def search_platform(move):
+    """يعيد (نص الخطأ، قائمة المستندات). لا تُعد القائمة الفارغة دليلًا إلا إذا كان الرد سليمًا."""
+    company = move.company_id
+    if company.id not in tokens:
+        access = Format._l10n_eg_eta_get_access_token(move)
+        if not access.get('access_token'):
+            return 'تعذر الدخول إلى المنصة', []
+        tokens[company.id] = access['access_token']
+    now = datetime.datetime.utcnow()
+    first = (move.l10n_eg_signing_time or move.create_date) - datetime.timedelta(days=1)
+    found = {}
+    # نوافذ متتابعة لا تزيد على 30 يومًا حتى الآن.
+    while first < now:
+        last = min(first + datetime.timedelta(days=30), now)
+        url = '/api/v1.0/documents/search?submissionDateFrom=%s&submissionDateTo=%s&internalID=%s' % (
+            first.strftime('%Y-%m-%dT%H:%M:%S'), last.strftime('%Y-%m-%dT%H:%M:%S'), move.name.replace('/', '%2F'))
+        reply = Format._l10n_eg_eta_connect_to_server(
+            {'body': None, 'header': {'Content-Type': 'application/json', 'Authorization': 'Bearer %s' % tokens[company.id]}},
+            url, 'GET', production_enviroment=company.l10n_eg_production_env)
+        data = reply.get('data')
+        if reply.get('error') or not reply.get('ok') or not isinstance(data, dict) or not isinstance(data.get('result'), list):
+            return 'المنصة لا ترد الآن', []
+        for item in data['result']:
+            # المطابقة التامة شرط، حتى لو تجاهلت المنصة مرشح الرقم الداخلي.
+            if item.get('internalId') == move.name:
+                found[item.get('uuid')] = item
+        token = (data.get('metadata') or {}).get('continuationToken')
+        if token and token != 'EndofResultSet' and not found:
+            return 'نتائج المنصة غير مكتملة', []
+        first = last
+    return False, list(found.values())
+
+
+def valid_id(value):
+    return isinstance(value, str) and len(value) == 26 and value.isalnum() and value.isascii()
+
+
+def register(move):
+    """يبحث عن الفاتورة ويسجل رقميها. يعيد: found أو absent أو سبب التوقف."""
+    error, items = search_platform(move)
+    if error:
+        return error
+    live = [i for i in items if (i.get('status') or '').lower() not in ('invalid', 'cancelled', 'rejected')]
+    if not items:
+        move['x_eta_result'] = 'absent'
+        return 'absent'
+    if not live:
+        move['x_eta_result'] = 'refused'
+        return 'مرفوضة أو ملغاة في المنصة'
+    if len(live) > 1:
+        move['x_eta_result'] = 'duplicate'
+        return 'موجودة في المنصة أكثر من مرة'
+    item = live[0]
+    if isinstance(item.get('total'), (int, float)) and abs(abs(item['total']) - abs(move.amount_total_signed)) > 0.05:
+        move['x_eta_result'] = 'mismatch'
+        return 'مبلغها في المنصة مختلف'
+    if not valid_id(item.get('uuid')) or not valid_id(item.get('submissionUUID')):
+        return 'رقم المنصة غير متوقع'
+    raw = b64decode(move.with_context(bin_size=False).l10n_eg_eta_json_doc_file or b'').decode().strip()
+    if not raw.startswith('{"request":') or not raw.endswith('}'):
+        return 'ملف التوقيع غير متوقع'
+    # وحدة json غير متاحة في أوامر الخادم، فيضاف الرد نصًا إلى آخر الملف، والقيم متحقق منها أعلاه.
+    raw = raw[:-1] + ', "response": {"l10n_eg_uuid": "%s", "l10n_eg_long_id": false, "l10n_eg_internal_id": "%s", "l10n_eg_hash_key": false, "l10n_eg_submission_number": "%s"}}' % (
+        item['uuid'], move.name, item['submissionUUID'])
+    move.write({'l10n_eg_eta_json_doc_file': b64encode(raw.encode()), 'x_eta_result': False})
+    if move.l10n_eg_uuid != item['uuid'] or move.l10n_eg_submission_number != item['submissionUUID']:
+        raise UserError('تعذر تسجيل رقمي الفاتورة %s، ولم يتغير شيء.' % move.name)
+    return 'found'
+
+
+def refresh_status(move):
+    """استعلام فقط: وجود رقم الإرسال يمنع Odoo من إرسال الفاتورة ثانية."""
+    if not move.l10n_eg_submission_number:
+        raise UserError('لا يوجد رقم إرسال للفاتورة %s.' % move.name)
+    move.action_retry_edi_documents_error()
+    if move.edi_state == 'to_send' and move.edi_blocking_level != 'error':
+        # قد يتأخر استعلام الإرسال عن البحث، فيُعتمد البحث إن أظهر المستند نفسه مقبولًا.
+        error, items = search_platform(move)
+        for item in items:
+            if (item.get('uuid') == move.l10n_eg_uuid and item.get('submissionUUID') == move.l10n_eg_submission_number
+                    and item.get('status') == 'Valid'):
+                eta_doc(move).write({'state': 'sent', 'error': False, 'blocking_level': False})
+
+
+def notify(title, kind):
+    return {
+        'type': 'ir.actions.client', 'tag': 'display_notification',
+        # محرفا عزل الاتجاه (RLI وPDI) يحفظان ترتيب النص العربي داخل واجهة إنجليزية.
+        'params': {'message': '\u2067%s\u2069' % ' | '.join([title] + lines), 'type': kind, 'sticky': True,
+                   'next': {'type': 'ir.actions.client', 'tag': 'soft_reload'}},
+    }
+
+
+moves = (records or record or model).filtered(
+    lambda m: m.state == 'posted' and m.country_code == 'EG' and m.edi_state in ('to_send', 'to_cancel') and eta_doc(m))
+if not moves:
+    raise UserError('لا توجد ضمن ما حددته فاتورة متعثرة.')
+if len(moves) > LIMIT:
+    raise UserError('حدد %s فاتورة على الأكثر في المرة الواحدة.' % LIMIT)
+
+done = 0
+for move in moves:
+    if time.time() - started > MAX_SECONDS:
+        lines.append('توقف الإرسال لبطء المنصة. أعد الضغط لإكمال الباقي')
+        break
+    last_try = max(eta_doc(move).mapped('write_date'))
+    minutes = int((datetime.datetime.utcnow() - last_try).total_seconds() // 60)
+    if move.edi_state != 'to_send' or move.l10n_eg_submission_number:
+        lines.append('%s: وصلت من قبل، استخدم «معالجة»' % move.name)
+    elif not move.l10n_eg_is_signed:
+        lines.append('%s: غير موقعة' % move.name)
+    elif minutes < WAIT_MINUTES:
+        lines.append('%s: انتظر %s دقائق، فقد تظهر في المنصة متأخرة' % (move.name, WAIT_MINUTES - minutes))
+    else:
+        result = register(move)
+        if result == 'absent':
+            move['x_eta_result'] = False
+            move.action_retry_edi_documents_error()
+            # يُحفظ رقم الإرسال فورًا، حتى لا يضيع إن تعطلت فاتورة بعدها.
+            env.cr.commit()
+            if move.l10n_eg_submission_number:
+                if move.edi_state != 'sent':
+                    refresh_status(move)
+                done += 1
+                lines.append('%s: أُرسلت%s' % (move.name, ' وقُبلت' if move.edi_state == 'sent' else '، وتأكيد قبولها لاحقًا'))
+            else:
+                lines.append('%s: تعذر الإرسال، استخدم «معالجة» بعد 10 دقائق' % move.name)
+        elif result == 'found':
+            refresh_status(move)
+            done += 1
+            lines.append('%s: كانت قد وصلت، فسُجل رقمها ولم تُرسل ثانية' % move.name)
+        else:
+            lines.append('%s: %s' % (move.name, result))
+    env.cr.commit()
+action = notify('أُنجزت %s من %s' % (done, len(moves)), 'success' if done == len(moves) else 'warning')]]></field>
+    </record>
+</odoo>
